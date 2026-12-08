@@ -785,8 +785,8 @@ static void guide(const UiState *u)
         { "X", "TAP TEMPO, OR ITS BUTTON (FREEZE, HOLD...)" },
         { "ADJUSTING", G_UP G_DOWN " KNOB  " G_LEFT G_RIGHT " TURN  Y RESET  B BACK" },
         { "MOVING", G_LEFT G_RIGHT " CARRY  A DROP  B PUT BACK" },
-        { "L2 / R2", "INPUT TRIM" },
-        { "START", "MUTE / UNMUTE" },
+        { "L2/R2  START", "INPUT TRIM  /  MUTE" },
+        { "R1 / L1", "VIEW (THE VISUALS) / BACK TO THE RACK" },
         { "SEL + L1/R1", "PREVIOUS / NEXT PATCH" },
         { "SEL + X", "MEMORY: LOAD, SAVE + NAME, SURPRISE ME" },
         { "SEL + A", "SAVE OVER THIS PATCH (TWICE)" },
@@ -899,7 +899,7 @@ void screen_draw(uint32_t *fb, const UiState *u)
                 snprintf(kb, sizeof(kb), G_UP G_DOWN " CHOOSE   A OK   B BACK");
             } else if (!d) {
                 snprintf(desc, sizeof(desc), "SLOT %d IS EMPTY", u->sel_slot + 1);
-                snprintf(kb, sizeof(kb), G_LEFT G_RIGHT " SLOT   A ADD A MODULE   HOLD SELECT: GUIDE");
+                snprintf(kb, sizeof(kb), G_LEFT G_RIGHT " SLOT   A ADD A MODULE   R1 VIEW   HOLD SELECT: GUIDE");
             } else {
                 snprintf(desc, sizeof(desc), "%s  -  %s", d->name, d->about);
                 const char *a = d->action ? d->action : d->tap_param >= 0 ? "TAP" : NULL;

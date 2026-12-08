@@ -6,7 +6,7 @@
 #include "audio.h"
 #include "draw.h"
 
-enum { M_CHAIN, M_MENU, M_SETTINGS, M_MOVE, M_PICKER, M_PATCHES, M_NAME };
+enum { M_CHAIN, M_MENU, M_SETTINGS, M_MOVE, M_PICKER, M_PATCHES, M_NAME, M_VIEW };
 enum { MENU_SETTINGS, MENU_CHANGE, MENU_MOVE, MENU_ONOFF, MENU_REMOVE, MENU_COUNT };
 
 typedef struct {

@@ -67,6 +67,7 @@ B                   effect on / off (tails ring out)
 Down                adjust its settings
 X                   tap tempo, or the effect's action
                     (Freeze: catch / let go, Infinite: hold / release)
+R1                  VIEW (the visuals)
 
 Adjusting settings
 Up / Down           choose a setting
@@ -100,6 +101,46 @@ Select + Y          output: ADAPTER / LINE OUT / BRICK
 Select + Up / Down  screen brightness (also the Menu button)
 Select (hold)       show the controls, and what's connected
 Select + Start      quit
+
+VIEW
+Press R1 in the rack to tab over to VIEW: twelve slow video-synth pictures
+that move with what you play. L1 (or B) tabs back to the rack. The sound
+keeps going the whole time, and the effect chain doesn't change the
+pictures; they follow the sound coming out.
+
+RASTER       scanlines lifted into rolling terrain by the sound
+FEEDBACK     a camera pointed at its own screen, slowly turning
+OSCILLATORS  two slow video oscillators beating against each other
+COLORIZER    soft shapes keyed into flat bands of colour
+MIRROR       a pattern folded six ways, pushed outward by the sound
+VECTOR       a pendulum figure; the interval you play sets its shape
+CHLADNI      the still lines of a vibrating plate for your note
+SLIT-SCAN    the last minute of sound smeared sideways through time
+LUMA ORB     a breathing orb keyed into rings of colour
+SNOW         slow, faint grain with motes rising where the sound is
+MOSAIC       the recent past as big, slowly changing video pixels
+PHOSPHOR     left against right on a slow-fading scope
+
+In VIEW
+Left / Right        style
+Up / Down           colours: EMBER, SEA, NEON, PHOSPHOR
+A                   show / hide the info bar
+Y                   DRIFT: every few minutes it eases to a new style and
+                    colours by itself
+L1 or B             back to the rack
+Start, L2 / R2 and the Select combos work as usual.
+
+Leave the rack alone for 3 minutes and RACK eases into VIEW by itself; any
+button brings the rack back. Change the minutes (or 0 for never) with
+view_idle_minutes in controls.cfg. The style, colours and drift are
+remembered.
+
+Made to be easy on the eyes: nothing flashes, changes between styles and
+colours are slow crossfades, motion is slow, patterns are wide and soft,
+there are no large areas of strong red, and a safety limit stops any part
+of the screen getting brighter or darker quickly, however sudden the
+sound. Even so, if you are sensitive to light or moving patterns, take
+care, and stop if anything feels uncomfortable.
 
 THE EFFECTS
 Reverb      HALL        a deep, softly moving space
@@ -194,7 +235,8 @@ Patches live in patches.txt (plain text, safe to back up). RACK also
 remembers exactly where you left off in state.txt.
 
 SETTINGS
-controls.cfg: buffer size (lower = less delay), audio devices, buttons.
+controls.cfg: buffer size (lower = less delay), audio devices, buttons,
+and how long before VIEW comes on by itself.
 The battery level shows at the top right (+ while charging, amber when low).
 
 OUTPUT

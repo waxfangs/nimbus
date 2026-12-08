@@ -39,6 +39,9 @@ static float env_l, env_r;
 static int auto_used = INPUT_STEREO;
 
 static volatile float pk_in_l, pk_in_r, pk_out_l, pk_out_r;
+#define SCOPE_N 2048
+static float scope_l[SCOPE_N], scope_r[SCOPE_N];
+static volatile int scope_w;
 static volatile int clip_in, clip_out;
 
 static void no_lock(void) {}
@@ -186,9 +189,21 @@ static void process_block(float *l, float *r, int n)
         if (aa > 1.05f || bb > 1.05f) clip_out = 1;
         l[i] = a; r[i] = b;
         ol = fmaxf(ol, fabsf(a)); orr = fmaxf(orr, fabsf(b));
+        scope_l[scope_w] = a; scope_r[scope_w] = b;   /* a copy of what comes out, for VIEW */
+        scope_w = (scope_w + 1) & (SCOPE_N - 1);
     }
     if (ol > pk_out_l) pk_out_l = ol;
     if (orr > pk_out_r) pk_out_r = orr;
+}
+
+void engine_scope(float *l, float *r, int n)
+{
+    if (n > SCOPE_N) n = SCOPE_N;
+    int w = scope_w;   /* read without locking: an odd torn sample only nudges a picture */
+    for (int i = 0; i < n; i++) {
+        int j = (w - n + i) & (SCOPE_N - 1);
+        l[i] = scope_l[j]; r[i] = scope_r[j];
+    }
 }
 
 void engine_process(float *l, float *r, int n)

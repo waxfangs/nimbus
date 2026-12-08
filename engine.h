@@ -55,6 +55,7 @@ void  engine_duck(int down);           /* quick fade to silence and back, for de
 int   engine_muted(void);
 void  engine_set_input_mode(int mode);
 void  engine_meters(Meters *m);
+void  engine_scope(float *l, float *r, int n);   /* the last n output samples (n <= 2048), for VIEW */
 float engine_weight(void);             /* rough CPU weight of the active chain */
 
 #endif

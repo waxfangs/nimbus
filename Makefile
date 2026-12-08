@@ -10,7 +10,7 @@ endif
 
 FX   = fx_registry.c fx_reverb.c fx_delay.c fx_mod.c fx_filter.c fx_texture.c fx_dynamics.c fx_strange.c fx_spectral.c dsp.c
 CORE = engine.c patch.c $(FX)
-UI   = screen.c draw.c
+UI   = screen.c view.c draw.c
 SRC  = main.c audio.c log.c battery.c surprise.c linemix.c $(UI) $(CORE)
 HDR  = $(wildcard *.h)
 
@@ -31,7 +31,11 @@ test: $(CORE) $(HDR) test/fxtest.c test/enginetest.c
 shots: $(CORE) $(UI) $(HDR) test/shot.c
 > mkdir -p shots && $(CC) $(CFLAGS) -o shot test/shot.c $(UI) $(CORE) -lm && ./shot
 
-clean:
-> rm -rf rack dist fxtest enginetest shot shots
+# VIEW: time every style and run the flash test with harsh audio (takes minutes)
+viewtest: view.c draw.c $(HDR) test/viewtest.c
+> mkdir -p shots && $(CC) $(CFLAGS) -o viewtest test/viewtest.c view.c draw.c -lm && ./viewtest shots
 
-.PHONY: port test shots clean
+clean:
+> rm -rf rack dist fxtest enginetest shot viewtest shots
+
+.PHONY: port test shots viewtest clean

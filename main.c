@@ -16,8 +16,9 @@
 #include "surprise.h"
 #include "battery.h"
 #include "linemix.h"
+#include "view.h"
 
-#define VERSION "2.1"
+#define VERSION "2.2"
 
 enum { B_UP, B_DOWN, B_LEFT, B_RIGHT, B_A, B_B, B_X, B_Y,
        B_L1, B_R1, B_L2, B_R2, B_START, B_SELECT, B_MENU, B_COUNT };
@@ -60,6 +61,10 @@ static char name_buf[PATCH_NAME], name_title[64];
 static int battery = -1, charging;
 static double battery_next;
 static int help_on;
+/* VIEW: style, colours, drift, and easing in when the rack is left alone */
+static int view_style = 0, view_palette = 0, view_drift = 0, view_auto = 0, view_bar_pinned = 0;
+static int view_idle_minutes = 3;
+static double view_bar_until, last_input_t, drift_next;
 static double select_down_t = -1;
 static int select_used;
 static char toast[64];
@@ -106,6 +111,7 @@ static void load_config(void)
         else if (!strcmp(k, "buffer")) acfg.frames = atoi(v);
         else if (!strcmp(k, "input_device")) snprintf(acfg.in_dev, sizeof(acfg.in_dev), "%s", v);
         else if (!strcmp(k, "output_device")) snprintf(acfg.out_dev, sizeof(acfg.out_dev), "%s", v);
+        else if (!strcmp(k, "view_idle_minutes")) view_idle_minutes = atoi(v) < 0 ? 0 : atoi(v);
         else if (!strcmp(k, "audio_driver")) snprintf(audio_driver, sizeof(audio_driver), "%s", v);
         else if (!strncmp(k, "raw_", 4))
             for (int i = 0; i < B_COUNT; i++) if (!strcmp(k + 4, BNAME[i])) raw_btn[i] = atoi(v);
@@ -118,6 +124,7 @@ static void save_state(void)
     FILE *f = fopen("state.txt.tmp", "w");
     if (!f) return;
     fprintf(f, "patch %d\ntrim %.1f\nlevel %.1f\npatch_level %.1f\ninput %d\nbrightness %d\nline_out %d\noutput %s\n", cur_patch + 1, trim_db, level_db, patch_level, input_mode, brightness, line_out, audio_output_pref());
+    fprintf(f, "view_style %d\nview_palette %d\nview_drift %d\n", view_style, view_palette, view_drift);
     SlotSpec spec[NSLOTS];
     engine_get(spec);
     for (int i = 0; i < NSLOTS; i++) patch_write_slot(f, i, &spec[i]);
@@ -152,11 +159,16 @@ static int load_state(void)
         else if (!strcmp(k, "input")) input_mode = (int)v;
         else if (!strcmp(k, "brightness")) brightness = (int)v;
         else if (!strcmp(k, "line_out")) line_out = v != 0;
+        else if (!strcmp(k, "view_style")) view_style = (int)v;
+        else if (!strcmp(k, "view_palette")) view_palette = (int)v;
+        else if (!strcmp(k, "view_drift")) view_drift = v != 0;
     }
     fclose(f);
     if (cur_patch < 0 || cur_patch >= NPATCHES) cur_patch = 0;
     if (input_mode < 0 || input_mode >= INPUT_MODES) input_mode = INPUT_AUTO;
     if (brightness < 0 || brightness > 4) brightness = 2;
+    if (view_style < 0 || view_style >= VIEW_STYLES) view_style = 0;
+    if (view_palette < 0 || view_palette >= VIEW_PALETTES) view_palette = 0;
     if (chain) engine_load(spec);
     return chain;
 }
@@ -463,6 +475,28 @@ static void menu_do(void)
     remove_confirm = 0;
 }
 
+/* ---------- VIEW ---------- */
+
+static void open_view(double now, int by_itself)
+{
+    mode = M_VIEW;
+    view_auto = by_itself;
+    view_bar_pinned = 0;
+    view_bar_until = by_itself ? 0 : now + 4.0;
+    drift_next = now + 180.0;
+}
+
+/* drift: now and then, ease to another style and colour */
+static void view_tick(double now)
+{
+    if (mode != M_VIEW || !view_drift || now < drift_next) return;
+    drift_next = now + 180.0;
+    int s = view_style;
+    while (s == view_style) s = rand() % VIEW_STYLES;
+    view_style = s;
+    view_palette = rand() % VIEW_PALETTES;
+}
+
 /* ---------- buttons ---------- */
 
 static void start_repeat(int b, double now) { rep_btn = b; rep_count = 0; rep_next = now + 0.38; }
@@ -472,7 +506,9 @@ static void press(int b)
     if (b < 0 || b >= B_COUNT || held[b]) return;
     held[b] = 1;
     double now = clock_now();
+    last_input_t = now;
     if (held[B_SELECT] && held[B_START]) { running = 0; return; }
+    if (mode == M_VIEW && view_auto) { mode = M_CHAIN; view_auto = 0; return; }   /* VIEW came on by itself: any button goes back */
     if (b == B_SELECT) { select_down_t = now; select_used = 0; return; }
     if (b == B_MENU) { brightness = (brightness + 1) % 5; say("BRIGHTNESS %d", brightness); mark_dirty(); return; }
 
@@ -527,6 +563,33 @@ static void press(int b)
         case B_B:     toggle_slot(); break;
         case B_X:     slot_action(now); break;
         case B_DOWN:  if (d) mode = M_SETTINGS; break;
+        case B_R1:    open_view(now, 0); break;
+        }
+        break;
+
+    case M_VIEW:
+        switch (b) {
+        case B_LEFT: case B_RIGHT:
+            view_style = (view_style + (b == B_LEFT ? VIEW_STYLES - 1 : 1)) % VIEW_STYLES;
+            if (!view_bar_pinned) view_bar_until = now + 3.0;
+            mark_dirty();
+            break;
+        case B_UP: case B_DOWN:
+            view_palette = (view_palette + (b == B_UP ? VIEW_PALETTES - 1 : 1)) % VIEW_PALETTES;
+            if (!view_bar_pinned) view_bar_until = now + 3.0;
+            mark_dirty();
+            break;
+        case B_A:
+            view_bar_pinned = !view_bar_pinned && now >= view_bar_until;
+            view_bar_until = 0;
+            break;
+        case B_Y:
+            view_drift = !view_drift;
+            drift_next = now + 180.0;
+            say(view_drift ? "DRIFT ON: A NEW LOOK EVERY FEW MINUTES" : "DRIFT OFF");
+            mark_dirty();
+            break;
+        case B_L1: case B_B: mode = M_CHAIN; break;
         }
         break;
 
@@ -737,6 +800,7 @@ int main(int argc, char **argv)
     SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "0");   /* crisp pixels */
     SDL_Texture *tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, SCR_W, SCR_H);
     uint32_t *fb = malloc(SCR_W * SCR_H * 4);
+    view_init();
     g_ren = ren; g_tex = tex; g_fb = fb;
     screen_init();
     splash_t0 = clock_now();
@@ -786,6 +850,7 @@ int main(int argc, char **argv)
     }
 
     double last = clock_now();
+    last_input_t = last;
     UiState ui;
     memset(&ui, 0, sizeof(ui));
 
@@ -845,6 +910,8 @@ int main(int argc, char **argv)
         if (held[B_SELECT] && !select_used && select_down_t >= 0 && now - select_down_t > 0.6 && mode != M_PICKER && mode != M_PATCHES && mode != M_NAME) help_on = 1;
         if (now >= battery_next) { battery_read(&battery, &charging); battery_next = now + 15.0; }
         if (state_dirty && now > state_save_at) save_state();
+        if (mode == M_CHAIN && view_idle_minutes > 0 && !help_on && now - last_input_t > view_idle_minutes * 60.0) open_view(now, 1);
+        view_tick(now);
 
         SlotSpec spec[NSLOTS];
         engine_get(spec);
@@ -891,7 +958,18 @@ int main(int argc, char **argv)
         ui.patch_sel = patch_sel;
         ui.help = help_on;
 
-        screen_draw(fb, &ui);
+        if (mode == M_VIEW && !help_on) {
+            static float sl[1024], sr[1024], bar;
+            static char pname[48];
+            engine_scope(sl, sr, 1024);
+            view_feed(sl, sr, 1024, (float)dt);
+            float want = view_bar_pinned || now < view_bar_until ? 1.f : 0.f;
+            bar += (want - bar) * fminf(1.f, (float)dt * 4.f);
+            snprintf(pname, sizeof(pname), "%02d %s", cur_patch + 1, ui.patch_name);
+            ViewUi v = { now, view_style, view_palette, view_drift, bar, pname, ui.muted, brightness, toast, ui.toast_a };
+            view_draw(fb, &v);
+        } else
+            screen_draw(fb, &ui);
         SDL_UpdateTexture(tex, NULL, fb, SCR_W * 4);
         int w, h; SDL_GetRendererOutputSize(ren, &w, &h);
         SDL_Rect dst;
