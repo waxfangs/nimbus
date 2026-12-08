@@ -759,6 +759,56 @@ static void guide(const UiState *u)
     dr_text(x + 14, yy + 36, buf, 1, col(120, 100, 80), 1.f);
 }
 
+/* ---------- loading screen ---------- */
+/* Dawn on the lake: the name over the water, and a bobber dropping onto it. */
+
+void screen_splash(uint32_t *fb, double t, const char *status, int brightness)
+{
+    float tt = (float)t, ph = (float)fmod(t / CYCLE_SECONDS, 1.0);   /* dawn, as the lake starts */
+    draw_lake(fb, ph, t);
+    draw_reeds_and_fireflies(ph, t);
+    Sky s = sky_at(ph);
+
+    /* the name */
+    for (int y = 34; y < 124; y++) dr_blend(0, y, SCR_W, 1, col(8, 10, 24), 0.28f * sinf(3.14159f * (float)(y - 34) / 90.f));
+    float tin = fminf(1.f, fmaxf(0.f, (tt - 0.15f) / 0.6f));
+    dr_text_c(SCR_W / 2 + 2, 62, "TACKLEBOX", 4, col(20, 14, 30), 0.45f * tin);
+    dr_text_c(SCR_W / 2, 60, "TACKLEBOX", 4, CREAM, tin);
+    dr_hline(SCR_W / 2 - 60, SCR_W / 2 + 60, 98, LID, 0.8f * tin);
+    dr_text_c(SCR_W / 2, 106, "AN EFFECTS BOX FOR SYNTHS", 1, col(250, 220, 190), 0.85f * tin);
+
+    /* the bobber: drops on its line, lands, settles, and the water rings */
+    float bx = SCR_W / 2.f, by = 200.f, land = 0.95f;
+    float y = by;
+    if (tt < land) { float u = fmaxf(0.f, (tt - 0.3f) / (land - 0.3f)); y = -40.f + (by + 40.f) * u * u; }
+    else y = by + 5.f * expf(-3.5f * (tt - land)) * sinf(11.f * (tt - land)) + 1.2f * sinf(tt * 1.6f);
+    Col line_c = col_mix(s.light, WHITE, 0.4f);
+    for (int k = 0; k < 24; k++) {   /* the line hangs from above with a little sag */
+        float a = (float)k / 24.f, b = (float)(k + 1) / 24.f;
+        dr_line(bx + 30.f * (1 - a) * (1 - a), -6.f + (y - 30.f) * a, bx + 30.f * (1 - b) * (1 - b), -6.f + (y - 30.f) * b, line_c, 0.55f, 1);
+    }
+    if (tt >= land)
+        for (int k = 0; k < 3; k++) {
+            float age = fmodf(tt - land + (float)k * 0.55f, 1.65f);
+            float r = 10.f + age * 42.f, a = (1.f - age / 1.65f) * 0.55f;
+            dr_ellipse_line(bx, by + 12.f, r, r * 0.24f, col_mix(s.light, WHITE, 0.3f), a);
+        }
+    if (tt >= land) dr_ellipse(bx, by + 12.f, 16, 3.5f, col(0, 0, 0), 0.18f);
+    dr_glow(bx, y, 26, HUES[CAT_REVERB], 0.25f);
+    lure_bobber(bx, y, HUES[CAT_REVERB], 1);
+
+    /* what it's doing */
+    if (status && status[0]) {
+        char buf[64];
+        int dots = (int)(tt * 3.f) % 4;
+        snprintf(buf, sizeof(buf), "%s%.*s", status, dots, "...");
+        dr_text(SCR_W / 2 - dr_text_w(status, 1) / 2, 336, buf, 1, CREAM, 0.8f);
+    }
+    if (tt < 0.5f) dim_all(1.f - tt / 0.5f);   /* fade in from black */
+    static const float BRIGHT[5] = { 0.75f, 0.9f, 1.f, 1.2f, 1.4f };
+    dr_brightness(BRIGHT[brightness < 0 ? 0 : brightness > 4 ? 4 : brightness]);
+}
+
 /* ---------- frame ---------- */
 
 void screen_init(void)

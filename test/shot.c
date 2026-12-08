@@ -102,6 +102,8 @@ int main(void)
     screen_draw(fb, &u); save("22-strange-end", fb);
     u.mode = M_CHAIN; u.line_out = 1; u.m.out_l = u.m.out_r = 0.4f;
     screen_draw(fb, &u); screen_draw(fb, &u); save("23-line-out", fb);
+    static const double ST[4] = { 0.35, 0.8, 1.15, 2.1 };
+    for (int k = 0; k < 4; k++) { char nm[32]; snprintf(nm, sizeof nm, "24-splash-%d", k); screen_splash(fb, ST[k], "LISTENING FOR THE ADAPTER", 2); save(nm, fb); }
     free(fb);
     return 0;
 }

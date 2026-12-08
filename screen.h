@@ -43,6 +43,8 @@ static inline int kb_group(int col) { return col < 4 ? 0 : col < 7 ? 1 : 2; }   
 
 void screen_init(void);
 void screen_draw(uint32_t *fb, const UiState *u);
+/* the loading screen: t = seconds since launch, status = what it is doing */
+void screen_splash(uint32_t *fb, double t, const char *status, int brightness);
 Col  screen_hue(int category);
 
 #endif

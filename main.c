@@ -17,7 +17,7 @@
 #include "battery.h"
 #include "linemix.h"
 
-#define VERSION "1.2"
+#define VERSION "1.3"
 
 enum { B_UP, B_DOWN, B_LEFT, B_RIGHT, B_A, B_B, B_X, B_Y,
        B_L1, B_R1, B_L2, B_R2, B_START, B_SELECT, B_MENU, B_COUNT };
@@ -672,6 +672,39 @@ static void trigger(int b, int value)
     else if (value < 8000 && held[b]) release(b);
 }
 
+/* ---------- loading screen ---------- */
+
+static SDL_Renderer *g_ren;
+static SDL_Texture *g_tex;
+static uint32_t *g_fb;
+static double splash_t0;
+static int splash_skip;
+
+static void present(void)
+{
+    SDL_UpdateTexture(g_tex, NULL, g_fb, SCR_W * 4);
+    int w, h; SDL_GetRendererOutputSize(g_ren, &w, &h);
+    SDL_Rect dst;
+    if (w * 3 > h * 4) { dst.h = h; dst.w = h * 4 / 3; } else { dst.w = w; dst.h = w * 3 / 4; }
+    dst.x = (w - dst.w) / 2; dst.y = (h - dst.h) / 2;
+    SDL_SetRenderDrawColor(g_ren, 0, 0, 0, 255);
+    SDL_RenderClear(g_ren);
+    SDL_RenderCopy(g_ren, g_tex, NULL, &dst);
+    SDL_RenderPresent(g_ren);
+}
+
+/* one frame of the loading screen; any button skips the wait at the end */
+static void splash_frame(const char *status)
+{
+    SDL_Event e;
+    while (SDL_PollEvent(&e)) {
+        if (e.type == SDL_QUIT) running = 0;
+        if (e.type == SDL_KEYDOWN || e.type == SDL_CONTROLLERBUTTONDOWN || e.type == SDL_JOYBUTTONDOWN) splash_skip = 1;
+    }
+    screen_splash(g_fb, clock_now() - splash_t0, status, brightness);
+    present();
+}
+
 /* ---------- main ---------- */
 
 int main(int argc, char **argv)
@@ -702,6 +735,11 @@ int main(int argc, char **argv)
     if (!ren) { nlog("renderer failed: %s", SDL_GetError()); return 1; }
     SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "0");   /* crisp pixels */
     SDL_Texture *tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, SCR_W, SCR_H);
+    uint32_t *fb = malloc(SCR_W * SCR_H * 4);
+    g_ren = ren; g_tex = tex; g_fb = fb;
+    screen_init();
+    splash_t0 = clock_now();
+    splash_frame("WAKING UP");
 
     SDL_GameController *pad = NULL;
     SDL_Joystick *joy = NULL;
@@ -716,6 +754,7 @@ int main(int argc, char **argv)
 
     engine_init((float)acfg.rate);
     engine_set_lock(audio_lock, audio_unlock);
+    splash_frame("OPENING THE TACKLE BOX");
     patch_init("patches.txt");
     if (!load_state()) load_patch(cur_patch);
     if (patch_moved(cur_patch) >= 0) cur_patch = patch_moved(cur_patch);   /* it moved up past the presets */
@@ -723,8 +762,16 @@ int main(int argc, char **argv)
     engine_set_level(level_db);
     engine_set_patch_level(patch_level);
     engine_set_input_mode(input_mode);
+    splash_frame("LISTENING FOR THE ADAPTER");
     audio_start(&acfg);
-    screen_init();
+    /* let the bobber land: about two seconds in all, or less if a button is pressed */
+    while (running && !splash_skip && clock_now() - splash_t0 < 2.2) {
+        double f0 = clock_now();
+        splash_frame("");
+        double spent = clock_now() - f0;
+        if (spent < 0.033) SDL_Delay((Uint32)((0.033 - spent) * 1000));
+    }
+    { SDL_Event e; while (SDL_PollEvent(&e)) if (e.type == SDL_QUIT) running = 0; }   /* the skip press isn't a command */
     {
         const Patch *p = patch_get(cur_patch);
         say("%02d %s", cur_patch + 1, p && p->used ? p->name : "");
@@ -737,7 +784,6 @@ int main(int argc, char **argv)
         }
     }
 
-    uint32_t *fb = malloc(SCR_W * SCR_H * 4);
     double last = clock_now();
     UiState ui;
     memset(&ui, 0, sizeof(ui));
