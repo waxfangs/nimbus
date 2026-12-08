@@ -1,0 +1,28 @@
+name: Build Nimbus
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test every effect and the chain
+        run: make test
+
+  build:
+    runs-on: ubuntu-latest
+    needs: test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm64
+      - name: Build for ARM64 (TrimUI Brick)
+        run: sh build-docker.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nimbus-knulli-port
+          path: dist/ports

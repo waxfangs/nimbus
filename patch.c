@@ -1,0 +1,224 @@
+/* Nimbus - patches */
+#include <stdlib.h>
+#include <string.h>
+#include <math.h>
+#include "patch.h"
+
+static Patch patches[NPATCHES];
+static char file_path[256] = "patches.txt";
+
+const Patch *patch_get(int i) { return i >= 0 && i < NPATCHES ? &patches[i] : NULL; }
+
+/* ---------- text format ---------- */
+
+void patch_write_slot(FILE *f, int i, const SlotSpec *s)
+{
+    if (!s->def) { fprintf(f, "slot%d = empty\n", i + 1); return; }
+    fprintf(f, "slot%d = %s %s", i + 1, s->def->key, s->on ? "on" : "off");
+    for (int p = 0; p < s->def->nparams; p++) fprintf(f, " %.4f", s->knob[p]);
+    fprintf(f, "\n");
+}
+
+static void set_defaults(SlotSpec *s)
+{
+    for (int p = 0; p < FX_MAXP; p++)
+        s->knob[p] = s->def && p < s->def->nparams ? fx_param_default_knob(&s->def->p[p]) : 0.f;
+}
+
+int patch_parse_slot(const char *line, int *index, SlotSpec *s)
+{
+    int idx;
+    char key[32], onoff[8];
+    if (sscanf(line, " slot%d = %31s", &idx, key) != 2 || idx < 1 || idx > NSLOTS) return 0;
+    *index = idx - 1;
+    memset(s, 0, sizeof(*s));
+    if (!strcmp(key, "empty")) return 1;
+    s->def = fx_find(key);
+    if (!s->def) return 1;   /* an effect this version doesn't know: leave the slot empty */
+    set_defaults(s);
+    const char *q = strstr(line, key) + strlen(key);
+    int used = 0;
+    if (sscanf(q, " %7s%n", onoff, &used) == 1) { s->on = !strcmp(onoff, "on"); q += used; }
+    for (int p = 0; p < s->def->nparams; p++) {
+        float v;
+        if (sscanf(q, " %f%n", &v, &used) != 1) break;
+        s->knob[p] = v < 0 ? 0 : v > 1 ? 1 : v;
+        q += used;
+    }
+    return 1;
+}
+
+static void save_file(void)
+{
+    char tmp[300];
+    snprintf(tmp, sizeof(tmp), "%s.tmp", file_path);
+    FILE *f = fopen(tmp, "w");
+    if (!f) return;
+    fprintf(f, "# Nimbus patches. slotN = effect on/off, then each setting as a knob position 0..1\n");
+    for (int i = 0; i < NPATCHES; i++) {
+        const Patch *p = &patches[i];
+        if (!p->used) continue;
+        fprintf(f, "\n[%d] %s\n", i + 1, p->name);
+        for (int s = 0; s < NSLOTS; s++) patch_write_slot(f, s, &p->slot[s]);
+    }
+    fflush(f);
+    fclose(f);
+    rename(tmp, file_path);   /* never leaves a half-written file behind */
+}
+
+static int load_file(void)
+{
+    FILE *f = fopen(file_path, "r");
+    if (!f) return 0;
+    char line[256];
+    Patch *cur = NULL;
+    int any = 0;
+    while (fgets(line, sizeof(line), f)) {
+        int n, used;
+        if (line[0] == '[' && sscanf(line, "[%d]%n", &n, &used) == 1 && n >= 1 && n <= NPATCHES) {
+            cur = &patches[n - 1];
+            memset(cur, 0, sizeof(*cur));
+            cur->used = 1;
+            const char *nm = line + used;
+            while (*nm == ' ') nm++;
+            snprintf(cur->name, PATCH_NAME, "%s", nm);
+            cur->name[strcspn(cur->name, "\r\n")] = 0;
+            any = 1;
+            continue;
+        }
+        int idx;
+        SlotSpec s;
+        if (cur && patch_parse_slot(line, &idx, &s)) cur->slot[idx] = s;
+    }
+    fclose(f);
+    return any;
+}
+
+/* ---------- factory patches ---------- */
+
+/* set a slot from real-world values (as shown on screen), NAN = default */
+static void fx(Patch *p, int i, const char *key, int on, float a, float b, float c, float d, float e, float g)
+{
+    SlotSpec *s = &p->slot[i];
+    s->def = fx_find(key);
+    if (!s->def) return;
+    s->on = on;
+    float v[FX_MAXP] = { a, b, c, d, e, g };
+    for (int k = 0; k < s->def->nparams; k++)
+        s->knob[k] = isnan(v[k]) ? fx_param_default_knob(&s->def->p[k]) : fx_param_knob(&s->def->p[k], v[k]);
+}
+
+static Patch *named(int i, const char *name)
+{
+    Patch *p = &patches[i];
+    memset(p, 0, sizeof(*p));
+    p->used = 1;
+    snprintf(p->name, PATCH_NAME, "%s", name);
+    return p;
+}
+
+#define D NAN
+static void factory(void)
+{
+    Patch *p;
+    /* HALL: decay size predelay tone wander mix      SHIMMER: decay shimmer interval tone mix
+     * TAPE ECHO: time fb wow tone mix                 REVERSE: time fb tone mix
+     * CHORUS: rate depth spread mix                   TIDE: period depth shape pan
+     * DRIFT: type cutoff reso drift speed             TAPE AGE: wow flutter drive age hiss
+     * FREEZE: grain drift level dry fade              RESONATOR: note octave chord decay tone mix */
+    p = named(0, "FIRST LIGHT");
+    fx(p, 0, "chorus", 1, 0.3f, 0.45f, 0.8f, 0.4f, D, D);
+    fx(p, 1, "tape_echo", 1, 520, 0.45f, 0.3f, 4000, 0.35f, D);
+    fx(p, 2, "hall", 1, 8, 0.75f, 40, 5000, 0.4f, 0.45f);
+
+    p = named(1, "GLASS CATHEDRAL");
+    fx(p, 0, "tide", 1, 12, 0.35f, 1, 0.3f, D, D);
+    fx(p, 1, "shimmer", 1, 18, 0.65f, 0, 7000, 0.55f, D);
+
+    p = named(2, "WORN CASSETTE");
+    fx(p, 0, "tape_age", 1, 0.5f, 0.35f, 0.35f, 0.55f, 0.25f, D);
+    fx(p, 1, "chorus", 1, 0.2f, 0.4f, 0.7f, 0.35f, D, D);
+    fx(p, 2, "hall", 1, 5, 0.6f, 20, 4000, 0.3f, 0.35f);
+
+    p = named(3, "BACKWARDS DREAM");
+    fx(p, 0, "reverse", 1, 900, 0.45f, 5000, 0.5f, D, D);
+    fx(p, 1, "hall", 1, 12, 0.85f, 60, 5500, 0.5f, 0.45f);
+
+    p = named(4, "ENDLESS");
+    fx(p, 0, "freeze", 1, 420, 10, 1.0f, 1.0f, 3.0f, D);
+    fx(p, 1, "shimmer", 1, 15, 0.35f, 1, 6000, 0.45f, D);
+
+    p = named(5, "SINGING STRINGS");
+    fx(p, 0, "resonator", 1, 2, 1, 0, 6, 3500, 0.55f);
+    fx(p, 1, "hall", 1, 9, 0.8f, 30, 5000, 0.4f, 0.4f);
+
+    p = named(6, "UNDERWATER");
+    fx(p, 0, "drift", 1, 0, 700, 0.45f, 0.55f, 0.05f, D);
+    fx(p, 1, "chorus", 1, 0.15f, 0.7f, 1.0f, 0.5f, D, D);
+    fx(p, 2, "hall", 1, 10, 0.8f, 30, 2500, 0.5f, 0.5f);
+
+    p = named(7, "TIDE POOL");
+    fx(p, 0, "tide", 1, 6, 0.7f, 0, 0.7f, D, D);
+    fx(p, 1, "tape_echo", 1, 750, 0.55f, 0.2f, 3500, 0.4f, D);
+    fx(p, 2, "hall", 1, 6, 0.65f, 25, 4500, 0.4f, 0.4f);
+
+    p = named(8, "DUB SPACE");
+    fx(p, 0, "drift", 1, 0, 1400, 0.4f, 0.35f, 0.03f, D);
+    fx(p, 1, "tape_echo", 1, 380, 0.8f, 0.4f, 2500, 0.45f, D);
+    fx(p, 2, "hall", 1, 4, 0.5f, 10, 4000, 0.3f, 0.3f);
+
+    p = named(9, "VAST");
+    fx(p, 0, "hall", 1, 30, 1.0f, 80, 6000, 0.6f, 0.6f);
+    fx(p, 1, "shimmer", 1, 25, 0.3f, 3, 5000, 0.35f, D);
+}
+#undef D
+
+void patch_init(const char *path)
+{
+    if (path) snprintf(file_path, sizeof(file_path), "%s", path);
+    memset(patches, 0, sizeof(patches));
+    if (!load_file()) {
+        factory();
+        save_file();
+    }
+}
+
+void patch_store(int i, const SlotSpec spec[NSLOTS], const char *name)
+{
+    if (i < 0 || i >= NPATCHES) return;
+    Patch *p = &patches[i];
+    char nm[PATCH_NAME];
+    if (name && *name) snprintf(nm, sizeof(nm), "%s", name);
+    else patch_auto_name(spec, nm, sizeof(nm));
+    memset(p, 0, sizeof(*p));
+    p->used = 1;
+    snprintf(p->name, PATCH_NAME, "%s", nm);
+    memcpy(p->slot, spec, sizeof(p->slot));
+    save_file();
+}
+
+void patch_auto_name(const SlotSpec spec[NSLOTS], char *out, int n)
+{
+    out[0] = 0;
+    int count = 0;
+    for (int i = 0; i < NSLOTS && count < 2; i++) {
+        if (!spec[i].def) continue;
+        if (count) strncat(out, " + ", (size_t)(n - (int)strlen(out) - 1));
+        strncat(out, spec[i].def->name, (size_t)(n - (int)strlen(out) - 1));
+        count++;
+    }
+    if (!count) snprintf(out, (size_t)n, "SILENCE");
+}
+
+int patch_same(const Patch *p, const SlotSpec spec[NSLOTS])
+{
+    if (!p || !p->used) return 0;
+    for (int i = 0; i < NSLOTS; i++) {
+        const SlotSpec *a = &p->slot[i], *b = &spec[i];
+        if (a->def != b->def) return 0;
+        if (!a->def) continue;
+        if (a->on != b->on) return 0;
+        for (int k = 0; k < a->def->nparams; k++) if (fabsf(a->knob[k] - b->knob[k]) > 0.0015f) return 0;
+    }
+    return 1;
+}

@@ -1,0 +1,105 @@
+/* Nimbus - the list of effects, and parameter mapping/formatting */
+#include <stdio.h>
+#include <string.h>
+#include <math.h>
+#include "fx.h"
+
+const char *CAT_NAMES[CAT_COUNT] = { "REVERB", "DELAY", "MODULATION", "FILTER", "TEXTURE", "STRANGE" };
+
+extern const FxDef FX_HALL, FX_SHIMMER;
+extern const FxDef FX_TAPE_ECHO, FX_REVERSE;
+extern const FxDef FX_CHORUS, FX_TIDE;
+extern const FxDef FX_DRIFT;
+extern const FxDef FX_TAPE_AGE;
+extern const FxDef FX_FREEZE, FX_RESONATOR;
+
+/* Order here is the order in the effect picker (grouped by category on screen). */
+static const FxDef *ALL[] = {
+    &FX_HALL, &FX_SHIMMER,
+    &FX_TAPE_ECHO, &FX_REVERSE,
+    &FX_CHORUS, &FX_TIDE,
+    &FX_DRIFT,
+    &FX_TAPE_AGE,
+    &FX_FREEZE, &FX_RESONATOR,
+};
+#define NFX (int)(sizeof(ALL) / sizeof(ALL[0]))
+
+int fx_count(void) { return NFX; }
+const FxDef *fx_get(int i) { return i >= 0 && i < NFX ? ALL[i] : NULL; }
+
+const FxDef *fx_find(const char *key)
+{
+    for (int i = 0; i < NFX; i++) if (!strcmp(ALL[i]->key, key)) return ALL[i];
+    return NULL;
+}
+
+int fx_index(const FxDef *d)
+{
+    for (int i = 0; i < NFX; i++) if (ALL[i] == d) return i;
+    return -1;
+}
+
+int fx_in_category(int cat, const FxDef **out, int max)
+{
+    int n = 0;
+    for (int i = 0; i < NFX && n < max; i++) if (ALL[i]->category == cat) out[n++] = ALL[i];
+    return n;
+}
+
+/* ---------- parameters ---------- */
+
+int fx_param_is_discrete(const ParamDef *p) { return p->unit == UNIT_LABEL; }
+
+float fx_param_value(const ParamDef *p, float k)
+{
+    if (k < 0) k = 0;
+    if (k > 1) k = 1;
+    if (p->unit == UNIT_LABEL) return floorf(k * (float)(p->nlabels - 1) + 0.5f);
+    if (p->curve == CURVE_EXP) return p->min * powf(p->max / p->min, k);
+    return p->min + (p->max - p->min) * k;
+}
+
+float fx_param_knob(const ParamDef *p, float v)
+{
+    float k;
+    if (p->unit == UNIT_LABEL) k = p->nlabels > 1 ? v / (float)(p->nlabels - 1) : 0;
+    else if (p->curve == CURVE_EXP) k = logf(v / p->min) / logf(p->max / p->min);
+    else k = (v - p->min) / (p->max - p->min);
+    return k < 0 ? 0 : k > 1 ? 1 : k;
+}
+
+float fx_param_default_knob(const ParamDef *p) { return fx_param_knob(p, p->def); }
+
+float fx_param_step(const ParamDef *p)
+{
+    if (p->unit == UNIT_LABEL) return p->nlabels > 1 ? 1.f / (float)(p->nlabels - 1) : 1.f;
+    return 0.01f;
+}
+
+void fx_param_format(const ParamDef *p, float k, char *out, int n)
+{
+    float v = fx_param_value(p, k);
+    switch (p->unit) {
+    case UNIT_PCT:   snprintf(out, n, "%d%%", (int)lrintf(v * 100.f)); break;
+    case UNIT_MS:
+        if (v < 1000.f) snprintf(out, n, "%d MS", (int)lrintf(v));
+        else snprintf(out, n, "%.2f S", v / 1000.f);
+        break;
+    case UNIT_SEC:
+        if (v < 10.f) snprintf(out, n, "%.2f S", v);
+        else snprintf(out, n, "%.1f S", v);
+        break;
+    case UNIT_HZ:
+        if (v < 10.f) snprintf(out, n, "%.2f HZ", v);
+        else if (v < 1000.f) snprintf(out, n, "%d HZ", (int)lrintf(v));
+        else snprintf(out, n, "%.1f KHZ", v / 1000.f);
+        break;
+    case UNIT_CENTS: snprintf(out, n, "%d CENTS", (int)lrintf(v)); break;
+    case UNIT_DB:    snprintf(out, n, "%+.1f DB", v); break;
+    case UNIT_LABEL: {
+        int i = (int)v;
+        snprintf(out, n, "%s", (i >= 0 && i < p->nlabels) ? p->labels[i] : "?");
+        break; }
+    default: snprintf(out, n, "%.2f", v);
+    }
+}

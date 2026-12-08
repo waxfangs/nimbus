@@ -1,0 +1,251 @@
+/* Nimbus - software drawing */
+#include <math.h>
+#include <string.h>
+#include "draw.h"
+
+static uint32_t *px;
+
+void dr_target(uint32_t *fb) { px = fb; }
+uint32_t *dr_pixels(void) { return px; }
+
+static inline int clampi(int v, int a, int b) { return v < a ? a : v > b ? b : v; }
+
+static inline void put(int x, int y, Col c, float a)
+{
+    if ((unsigned)x >= SCR_W || (unsigned)y >= SCR_H || a <= 0.f) return;
+    if (a > 1.f) a = 1.f;
+    uint32_t p = px[y * SCR_W + x];
+    float r = (float)((p >> 16) & 255), g = (float)((p >> 8) & 255), b = (float)(p & 255);
+    r += (c.r - r) * a; g += (c.g - g) * a; b += (c.b - b) * a;
+    px[y * SCR_W + x] = 0xFF000000u | ((uint32_t)clampi((int)r, 0, 255) << 16) | ((uint32_t)clampi((int)g, 0, 255) << 8) | (uint32_t)clampi((int)b, 0, 255);
+}
+
+static inline void add(int x, int y, Col c, float a)
+{
+    if ((unsigned)x >= SCR_W || (unsigned)y >= SCR_H || a <= 0.f) return;
+    uint32_t p = px[y * SCR_W + x];
+    int r = (int)((p >> 16) & 255) + (int)(c.r * a);
+    int g = (int)((p >> 8) & 255) + (int)(c.g * a);
+    int b = (int)(p & 255) + (int)(c.b * a);
+    px[y * SCR_W + x] = 0xFF000000u | ((uint32_t)clampi(r, 0, 255) << 16) | ((uint32_t)clampi(g, 0, 255) << 8) | (uint32_t)clampi(b, 0, 255);
+}
+
+void dr_blend(int x, int y, int w, int h, Col c, float a)
+{
+    int x0 = clampi(x, 0, SCR_W), x1 = clampi(x + w, 0, SCR_W);
+    int y0 = clampi(y, 0, SCR_H), y1 = clampi(y + h, 0, SCR_H);
+    for (int j = y0; j < y1; j++) for (int i = x0; i < x1; i++) put(i, j, c, a);
+}
+
+void dr_add(int x, int y, int w, int h, Col c, float a)
+{
+    int x0 = clampi(x, 0, SCR_W), x1 = clampi(x + w, 0, SCR_W);
+    int y0 = clampi(y, 0, SCR_H), y1 = clampi(y + h, 0, SCR_H);
+    for (int j = y0; j < y1; j++) for (int i = x0; i < x1; i++) add(i, j, c, a);
+}
+
+/* coverage of a pixel inside a rounded rectangle, with a one-pixel soft edge */
+static float round_cov(int i, int j, int x, int y, int w, int h, int r)
+{
+    float fx = (float)i + 0.5f, fy = (float)j + 0.5f;
+    float cx = fx < x + r ? x + r : fx > x + w - r ? x + w - r : fx;
+    float cy = fy < y + r ? y + r : fy > y + h - r ? y + h - r : fy;
+    float dx = fx - cx, dy = fy - cy;
+    float d = sqrtf(dx * dx + dy * dy) - (float)r;
+    return d <= -0.5f ? 1.f : d >= 0.5f ? 0.f : 0.5f - d;
+}
+
+void dr_round(int x, int y, int w, int h, int r, Col c, float a)
+{
+    for (int j = y; j < y + h; j++)
+        for (int i = x; i < x + w; i++) {
+            int corner = (i < x + r || i >= x + w - r) && (j < y + r || j >= y + h - r);
+            put(i, j, c, corner ? a * round_cov(i, j, x, y, w, h, r) : a);
+        }
+}
+
+void dr_round_line(int x, int y, int w, int h, int r, Col c, float a)
+{
+    for (int j = y; j < y + h; j++)
+        for (int i = x; i < x + w; i++) {
+            if (j > y + r && j < y + h - r - 1 && i > x && i < x + w - 1) continue;
+            float o = round_cov(i, j, x, y, w, h, r), in = round_cov(i, j, x + 1, y + 1, w - 2, h - 2, r > 1 ? r - 1 : 1);
+            float cov = o - in;
+            if (cov > 0.f) put(i, j, c, a * cov);
+        }
+}
+
+void dr_dashed_round(int x, int y, int w, int h, int r, Col c, float a)
+{
+    for (int j = y; j < y + h; j++)
+        for (int i = x; i < x + w; i++) {
+            if (j > y + r && j < y + h - r - 1 && i > x && i < x + w - 1) continue;
+            if (((i + j) / 4) & 1) continue;
+            float cov = round_cov(i, j, x, y, w, h, r) - round_cov(i, j, x + 1, y + 1, w - 2, h - 2, r > 1 ? r - 1 : 1);
+            if (cov > 0.f) put(i, j, c, a * cov);
+        }
+}
+
+void dr_disc(float cx, float cy, float r, Col c, float a)
+{
+    int x0 = (int)(cx - r - 1), x1 = (int)(cx + r + 2), y0 = (int)(cy - r - 1), y1 = (int)(cy + r + 2);
+    for (int j = y0; j < y1; j++)
+        for (int i = x0; i < x1; i++) {
+            float dx = i + 0.5f - cx, dy = j + 0.5f - cy;
+            float d = sqrtf(dx * dx + dy * dy) - r;
+            float cov = d <= -0.5f ? 1.f : d >= 0.5f ? 0.f : 0.5f - d;
+            if (cov > 0.f) put(i, j, c, a * cov);
+        }
+}
+
+void dr_ring(float cx, float cy, float r, Col c, float a)
+{
+    int x0 = (int)(cx - r - 2), x1 = (int)(cx + r + 3), y0 = (int)(cy - r - 2), y1 = (int)(cy + r + 3);
+    for (int j = y0; j < y1; j++)
+        for (int i = x0; i < x1; i++) {
+            float dx = i + 0.5f - cx, dy = j + 0.5f - cy;
+            float d = fabsf(sqrtf(dx * dx + dy * dy) - r);
+            if (d < 1.f) put(i, j, c, a * (1.f - d));
+        }
+}
+
+void dr_glow(float cx, float cy, float r, Col c, float a)
+{
+    int x0 = (int)(cx - r), x1 = (int)(cx + r + 1), y0 = (int)(cy - r), y1 = (int)(cy + r + 1);
+    float inv = 1.f / (r * r);
+    for (int j = y0; j < y1; j++)
+        for (int i = x0; i < x1; i++) {
+            float dx = i + 0.5f - cx, dy = j + 0.5f - cy;
+            float t = 1.f - (dx * dx + dy * dy) * inv;
+            if (t > 0.f) add(i, j, c, a * t * t);
+        }
+}
+
+void dr_hline(int x0, int x1, int y, Col c, float a) { for (int i = x0; i <= x1; i++) put(i, y, c, a); }
+void dr_vline(int x, int y0, int y1, Col c, float a) { for (int j = y0; j <= y1; j++) put(x, j, c, a); }
+
+/* ---------- font: 5x7, upper case (lower case is drawn as upper) ---------- */
+
+typedef struct { char ch; const char *row[7]; } Glyph;
+static const Glyph GLYPHS[] = {
+    { 'A', { ".###.", "#...#", "#...#", "#####", "#...#", "#...#", "#...#" } },
+    { 'B', { "####.", "#...#", "#...#", "####.", "#...#", "#...#", "####." } },
+    { 'C', { ".###.", "#...#", "#....", "#....", "#....", "#...#", ".###." } },
+    { 'D', { "###..", "#..#.", "#...#", "#...#", "#...#", "#..#.", "###.." } },
+    { 'E', { "#####", "#....", "#....", "####.", "#....", "#....", "#####" } },
+    { 'F', { "#####", "#....", "#....", "####.", "#....", "#....", "#...." } },
+    { 'G', { ".###.", "#...#", "#....", "#.###", "#...#", "#...#", ".####" } },
+    { 'H', { "#...#", "#...#", "#...#", "#####", "#...#", "#...#", "#...#" } },
+    { 'I', { ".###.", "..#..", "..#..", "..#..", "..#..", "..#..", ".###." } },
+    { 'J', { "..###", "...#.", "...#.", "...#.", "...#.", "#..#.", ".##.." } },
+    { 'K', { "#...#", "#..#.", "#.#..", "##...", "#.#..", "#..#.", "#...#" } },
+    { 'L', { "#....", "#....", "#....", "#....", "#....", "#....", "#####" } },
+    { 'M', { "#...#", "##.##", "#.#.#", "#.#.#", "#...#", "#...#", "#...#" } },
+    { 'N', { "#...#", "#...#", "##..#", "#.#.#", "#..##", "#...#", "#...#" } },
+    { 'O', { ".###.", "#...#", "#...#", "#...#", "#...#", "#...#", ".###." } },
+    { 'P', { "####.", "#...#", "#...#", "####.", "#....", "#....", "#...." } },
+    { 'Q', { ".###.", "#...#", "#...#", "#...#", "#.#.#", "#..#.", ".##.#" } },
+    { 'R', { "####.", "#...#", "#...#", "####.", "#.#..", "#..#.", "#...#" } },
+    { 'S', { ".####", "#....", "#....", ".###.", "....#", "....#", "####." } },
+    { 'T', { "#####", "..#..", "..#..", "..#..", "..#..", "..#..", "..#.." } },
+    { 'U', { "#...#", "#...#", "#...#", "#...#", "#...#", "#...#", ".###." } },
+    { 'V', { "#...#", "#...#", "#...#", "#...#", "#...#", ".#.#.", "..#.." } },
+    { 'W', { "#...#", "#...#", "#...#", "#.#.#", "#.#.#", "#.#.#", ".#.#." } },
+    { 'X', { "#...#", "#...#", ".#.#.", "..#..", ".#.#.", "#...#", "#...#" } },
+    { 'Y', { "#...#", "#...#", ".#.#.", "..#..", "..#..", "..#..", "..#.." } },
+    { 'Z', { "#####", "....#", "...#.", "..#..", ".#...", "#....", "#####" } },
+    { '0', { ".###.", "#...#", "#..##", "#.#.#", "##..#", "#...#", ".###." } },
+    { '1', { "..#..", ".##..", "..#..", "..#..", "..#..", "..#..", ".###." } },
+    { '2', { ".###.", "#...#", "....#", "...#.", "..#..", ".#...", "#####" } },
+    { '3', { "#####", "...#.", "..#..", "...#.", "....#", "#...#", ".###." } },
+    { '4', { "...#.", "..##.", ".#.#.", "#..#.", "#####", "...#.", "...#." } },
+    { '5', { "#####", "#....", "####.", "....#", "....#", "#...#", ".###." } },
+    { '6', { "..##.", ".#...", "#....", "####.", "#...#", "#...#", ".###." } },
+    { '7', { "#####", "....#", "...#.", "..#..", ".#...", ".#...", ".#..." } },
+    { '8', { ".###.", "#...#", "#...#", ".###.", "#...#", "#...#", ".###." } },
+    { '9', { ".###.", "#...#", "#...#", ".####", "....#", "...#.", ".##.." } },
+    { '.', { ".....", ".....", ".....", ".....", ".....", ".##..", ".##.." } },
+    { ',', { ".....", ".....", ".....", ".....", ".##..", "..#..", ".#..." } },
+    { ':', { ".....", ".##..", ".##..", ".....", ".##..", ".##..", "....." } },
+    { '%', { "##...", "##..#", "...#.", "..#..", ".#...", "#..##", "...##" } },
+    { '+', { ".....", "..#..", "..#..", "#####", "..#..", "..#..", "....." } },
+    { '-', { ".....", ".....", ".....", "#####", ".....", ".....", "....." } },
+    { '/', { ".....", "....#", "...#.", "..#..", ".#...", "#....", "....." } },
+    { '>', { ".#...", "..#..", "...#.", "....#", "...#.", "..#..", ".#..." } },
+    { '<', { "...#.", "..#..", ".#...", "#....", ".#...", "..#..", "...#." } },
+    { '!', { "..#..", "..#..", "..#..", "..#..", "..#..", ".....", "..#.." } },
+    { '?', { ".###.", "#...#", "....#", "...#.", "..#..", ".....", "..#.." } },
+    { '\'',{ "..#..", "..#..", ".#...", ".....", ".....", ".....", "....." } },
+    { '(', { "...#.", "..#..", ".#...", ".#...", ".#...", "..#..", "...#." } },
+    { ')', { ".#...", "..#..", "...#.", "...#.", "...#.", "..#..", ".#..." } },
+    { '#', { ".#.#.", ".#.#.", "#####", ".#.#.", "#####", ".#.#.", ".#.#." } },
+    { '*', { ".....", "..#..", "#.#.#", ".###.", "#.#.#", "..#..", "....." } },
+    { '=', { ".....", ".....", "#####", ".....", "#####", ".....", "....." } },
+    { '_', { ".....", ".....", ".....", ".....", ".....", ".....", "#####" } },
+    { '&', { ".##..", "#..#.", "#.#..", ".#...", "#.#.#", "#..#.", ".##.#" } },
+    { '[', { ".###.", ".#...", ".#...", ".#...", ".#...", ".#...", ".###." } },
+    { ']', { ".###.", "...#.", "...#.", "...#.", "...#.", "...#.", ".###." } },
+    { '\x01', { "...#.", "..##.", ".###.", "####.", ".###.", "..##.", "...#." } },
+    { '\x02', { ".#...", ".##..", ".###.", ".####", ".###.", ".##..", ".#..." } },
+    { '\x03', { ".....", ".....", "..#..", ".###.", "#####", ".....", "....." } },
+    { '\x04', { ".....", ".....", "#####", ".###.", "..#..", ".....", "....." } },
+    { '\x05', { ".....", ".....", ".###.", ".###.", ".###.", ".....", "....." } },
+};
+
+static uint8_t font[128][7];
+static int font_ready;
+
+static void font_init(void)
+{
+    for (size_t g = 0; g < sizeof(GLYPHS) / sizeof(GLYPHS[0]); g++) {
+        unsigned char ch = (unsigned char)GLYPHS[g].ch;
+        for (int r = 0; r < 7; r++) {
+            uint8_t bits = 0;
+            for (int c = 0; c < 5; c++) if (GLYPHS[g].row[r][c] == '#') bits |= (uint8_t)(1 << (4 - c));
+            font[ch][r] = bits;
+        }
+    }
+    font_ready = 1;
+}
+
+int dr_text_w(const char *s, int scale)
+{
+    int n = (int)strlen(s);
+    return n ? (n * 6 - 1) * scale : 0;
+}
+
+int dr_text(int x, int y, const char *s, int scale, Col c, float a)
+{
+    if (!font_ready) font_init();
+    int x0 = x;
+    for (; *s; s++) {
+        unsigned char ch = (unsigned char)*s;
+        if (ch >= 'a' && ch <= 'z') ch = (unsigned char)(ch - 32);
+        if (ch < 128)
+            for (int r = 0; r < 7; r++) {
+                uint8_t bits = font[ch][r];
+                if (!bits) continue;
+                for (int cc = 0; cc < 5; cc++)
+                    if (bits & (1 << (4 - cc)))
+                        for (int sy = 0; sy < scale; sy++)
+                            for (int sx = 0; sx < scale; sx++)
+                                put(x + cc * scale + sx, y + r * scale + sy, c, a);
+            }
+        x += 6 * scale;
+    }
+    return x - x0 - scale;
+}
+
+void dr_text_c(int cx, int y, const char *s, int scale, Col c, float a) { dr_text(cx - dr_text_w(s, scale) / 2, y, s, scale, c, a); }
+void dr_text_r(int rx, int y, const char *s, int scale, Col c, float a) { dr_text(rx - dr_text_w(s, scale), y, s, scale, c, a); }
+
+void dr_brightness(float k)
+{
+    if (k > 0.99f && k < 1.01f) return;
+    uint8_t lut[256];
+    for (int i = 0; i < 256; i++) { int v = (int)(i * k); lut[i] = (uint8_t)(v > 255 ? 255 : v); }
+    for (int i = 0; i < SCR_W * SCR_H; i++) {
+        uint32_t p = px[i];
+        px[i] = 0xFF000000u | ((uint32_t)lut[(p >> 16) & 255] << 16) | ((uint32_t)lut[(p >> 8) & 255] << 8) | lut[p & 255];
+    }
+}

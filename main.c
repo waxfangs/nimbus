@@ -1,0 +1,637 @@
+/* Nimbus - a portable effects box for the TrimUI Brick.
+ * Synth in through a USB-C audio adapter, six chainable effects, out to
+ * headphones or a speaker. This file is the shell: settings, buttons, screen. */
+#include <SDL.h>
+#include <stdio.h>
+#include <stdarg.h>
+#include <stdlib.h>
+#include <string.h>
+#include <signal.h>
+#include <math.h>
+#include "engine.h"
+#include "audio.h"
+#include "patch.h"
+#include "screen.h"
+
+#define VERSION "0.1"
+
+enum { B_UP, B_DOWN, B_LEFT, B_RIGHT, B_A, B_B, B_X, B_Y,
+       B_L1, B_R1, B_L2, B_R2, B_START, B_SELECT, B_MENU, B_COUNT };
+static const char *BNAME[B_COUNT] = { "up","down","left","right","a","b","x","y",
+                                      "l1","r1","l2","r2","start","select","menu" };
+
+static volatile int running = 1;
+static int held[B_COUNT];
+static int nintendo_labels = 1;
+static int raw_btn[B_COUNT];
+static int raw_l2_axis = 2, raw_r2_axis = 5;
+static AudioConfig acfg = { 48000, 256, "auto", "auto" };
+static char audio_driver[32] = "auto";
+
+static Uint64 perf0;
+static double clock_now(void) { return (double)(SDL_GetPerformanceCounter() - perf0) / (double)SDL_GetPerformanceFrequency(); }
+
+/* what's saved between runs */
+static int cur_patch = 0, brightness = 2, input_mode = INPUT_AUTO;
+static float trim_db = 0, level_db = 0;
+static int state_dirty;
+static double state_save_at;
+
+/* screen state */
+static int sel_slot, sel_param_of[NSLOTS];
+static int picker, pick_cat, pick_item;
+static int patches_open, patch_sel, patch_confirm;
+static double patch_confirm_until, save_confirm_until;
+static int help_on;
+static double select_down_t = -1;
+static int select_used, y_used;
+static char toast[64];
+static float toast_t;
+
+/* hold-to-repeat */
+static int rep_btn = -1, rep_count;
+static double rep_next;
+
+/* tap tempo */
+static double taps[4];
+static int ntaps, tap_slot = -1;
+
+static void on_signal(int s) { (void)s; running = 0; }
+
+static void say(const char *fmt, ...)
+{
+    va_list ap; va_start(ap, fmt);
+    vsnprintf(toast, sizeof(toast), fmt, ap);
+    va_end(ap);
+    toast_t = 2.4f;
+}
+
+static void mark_dirty(void) { if (!state_dirty) { state_dirty = 1; state_save_at = clock_now() + 4.0; } }
+
+/* ---------- settings ---------- */
+
+static void load_config(void)
+{
+    int def[B_COUNT] = { -1, -1, -1, -1, 1, 0, 3, 2, 4, 5, -1, -1, 7, 6, 8 };
+    memcpy(raw_btn, def, sizeof(def));
+    FILE *f = fopen("controls.cfg", "r");
+    if (!f) return;
+    char line[200];
+    while (fgets(line, sizeof(line), f)) {
+        char k[32], v[128];
+        if (line[0] == '#' || sscanf(line, " %31[^= ] = %127[^\n]", k, v) != 2) continue;
+        char *e = v + strlen(v);
+        while (e > v && (e[-1] == ' ' || e[-1] == '\r')) *--e = 0;
+        if (!strcmp(k, "labels")) nintendo_labels = !strncmp(v, "nintendo", 8);
+        else if (!strcmp(k, "raw_l2_axis")) raw_l2_axis = atoi(v);
+        else if (!strcmp(k, "raw_r2_axis")) raw_r2_axis = atoi(v);
+        else if (!strcmp(k, "sample_rate")) acfg.rate = atoi(v);
+        else if (!strcmp(k, "buffer")) acfg.frames = atoi(v);
+        else if (!strcmp(k, "input_device")) snprintf(acfg.in_dev, sizeof(acfg.in_dev), "%s", v);
+        else if (!strcmp(k, "output_device")) snprintf(acfg.out_dev, sizeof(acfg.out_dev), "%s", v);
+        else if (!strcmp(k, "audio_driver")) snprintf(audio_driver, sizeof(audio_driver), "%s", v);
+        else if (!strncmp(k, "raw_", 4))
+            for (int i = 0; i < B_COUNT; i++) if (!strcmp(k + 4, BNAME[i])) raw_btn[i] = atoi(v);
+    }
+    fclose(f);
+}
+
+static void save_state(void)
+{
+    FILE *f = fopen("state.txt.tmp", "w");
+    if (!f) return;
+    fprintf(f, "patch %d\ntrim %.1f\nlevel %.1f\ninput %d\nbrightness %d\n", cur_patch + 1, trim_db, level_db, input_mode, brightness);
+    SlotSpec spec[NSLOTS];
+    engine_get(spec);
+    for (int i = 0; i < NSLOTS; i++) patch_write_slot(f, i, &spec[i]);
+    fflush(f);
+    fclose(f);
+    rename("state.txt.tmp", "state.txt");
+    state_dirty = 0;
+}
+
+/* returns 1 if the saved chain was restored */
+static int load_state(void)
+{
+    FILE *f = fopen("state.txt", "r");
+    if (!f) return 0;
+    char line[256];
+    SlotSpec spec[NSLOTS];
+    memset(spec, 0, sizeof(spec));
+    int chain = 0;
+    while (fgets(line, sizeof(line), f)) {
+        char k[32]; float v; int idx; SlotSpec s;
+        if (patch_parse_slot(line, &idx, &s)) { spec[idx] = s; chain = 1; continue; }
+        if (sscanf(line, "%31s %f", k, &v) != 2) continue;
+        if (!strcmp(k, "patch")) cur_patch = (int)v - 1;
+        else if (!strcmp(k, "trim")) trim_db = v;
+        else if (!strcmp(k, "level")) level_db = v;
+        else if (!strcmp(k, "input")) input_mode = (int)v;
+        else if (!strcmp(k, "brightness")) brightness = (int)v;
+    }
+    fclose(f);
+    if (cur_patch < 0 || cur_patch >= NPATCHES) cur_patch = 0;
+    if (input_mode < 0 || input_mode >= INPUT_MODES) input_mode = INPUT_AUTO;
+    if (brightness < 0 || brightness > 4) brightness = 2;
+    if (chain) engine_load(spec);
+    return chain;
+}
+
+/* ---------- actions ---------- */
+
+static const FxDef *sel_fx(void) { return engine_fx(sel_slot); }
+static int sel_param(void) { return sel_param_of[sel_slot]; }
+
+static void load_patch(int i)
+{
+    const Patch *p = patch_get(i);
+    if (!p || !p->used) { say("PATCH %02d IS EMPTY", i + 1); return; }
+    engine_load(p->slot);
+    cur_patch = i;
+    memset(sel_param_of, 0, sizeof(sel_param_of));
+    say("%02d %s", i + 1, p->name);
+    mark_dirty();
+}
+
+static void step_patch(int dir)
+{
+    for (int k = 1; k <= NPATCHES; k++) {
+        int i = (cur_patch + dir * k + NPATCHES) % NPATCHES;
+        if (patch_get(i)->used) { load_patch(i); return; }
+    }
+}
+
+static void save_patch(int i)
+{
+    SlotSpec spec[NSLOTS];
+    engine_get(spec);
+    const Patch *p = patch_get(i);
+    char name[PATCH_NAME] = "";
+    if (i == cur_patch && p->used) snprintf(name, sizeof(name), "%s", p->name);
+    patch_store(i, spec, name);
+    cur_patch = i;
+    say("SAVED AS %02d %s", i + 1, patch_get(i)->name);
+    mark_dirty();
+}
+
+static void adjust(int dir, int count)
+{
+    const FxDef *d = sel_fx();
+    if (!d) return;
+    int p = sel_param();
+    const ParamDef *pd = &d->p[p];
+    float step = fx_param_step(pd);
+    if (!fx_param_is_discrete(pd)) step *= count < 6 ? 1.f : count < 16 ? 2.f : 4.f;
+    engine_set_knob(sel_slot, p, engine_knob(sel_slot, p) + dir * step);
+    mark_dirty();
+}
+
+static void nudge_trim(int dir)
+{
+    trim_db = fmaxf(-24.f, fminf(24.f, trim_db + dir));
+    engine_set_trim(trim_db);
+    say("INPUT TRIM %+d DB", (int)trim_db);
+    mark_dirty();
+}
+
+static void nudge_level(int dir)
+{
+    level_db = fmaxf(-30.f, fminf(6.f, level_db + dir));
+    engine_set_level(level_db);
+    say("OUTPUT LEVEL %+d DB", (int)level_db);
+    mark_dirty();
+}
+
+static void tap(double now)
+{
+    const FxDef *d = sel_fx();
+    const ParamDef *p = &d->p[d->tap_param];
+    double maxgap = (p->unit == UNIT_MS ? p->max / 1000.0 : p->max) * 1.2;
+    if (tap_slot != sel_slot || ntaps == 0 || now - taps[ntaps - 1] > maxgap) ntaps = 0;
+    tap_slot = sel_slot;
+    if (ntaps == 4) { memmove(taps, taps + 1, sizeof(double) * 3); ntaps = 3; }
+    taps[ntaps++] = now;
+    if (ntaps < 2) { say("TAP AGAIN"); return; }
+    double gap = (taps[ntaps - 1] - taps[0]) / (ntaps - 1);
+    float v = (float)(p->unit == UNIT_MS ? gap * 1000.0 : gap);
+    engine_set_knob(sel_slot, d->tap_param, fx_param_knob(p, v));
+    char buf[24];
+    fx_param_format(p, engine_knob(sel_slot, d->tap_param), buf, sizeof(buf));
+    say("%s %s", p->name, buf);
+    mark_dirty();
+}
+
+static void open_picker(void)
+{
+    const FxDef *d = sel_fx();
+    picker = 1;
+    pick_cat = d ? d->category : 0;
+    pick_item = 0;
+    if (d) {
+        const FxDef *list[32];
+        int n = fx_in_category(pick_cat, list, 32);
+        for (int i = 0; i < n; i++) if (list[i] == d) pick_item = i;
+    }
+}
+
+static int picker_count(void)
+{
+    if (pick_cat == PICK_CLEAR) return 1;
+    const FxDef *list[32];
+    return fx_in_category(pick_cat, list, 32);
+}
+
+static void picker_choose(void)
+{
+    const FxDef *def = NULL;
+    if (pick_cat != PICK_CLEAR) {
+        const FxDef *list[32];
+        int n = fx_in_category(pick_cat, list, 32);
+        if (pick_item >= n) return;
+        def = list[pick_item];
+    }
+    if (def && def == sel_fx()) { picker = 0; return; }
+    if (!engine_set_fx(sel_slot, def)) { say("NOT ENOUGH MEMORY FOR THAT"); return; }
+    sel_param_of[sel_slot] = 0;
+    picker = 0;
+    if (def) say("SLOT %d: %s", sel_slot + 1, def->name);
+    else say("SLOT %d EMPTIED", sel_slot + 1);
+    mark_dirty();
+}
+
+/* ---------- buttons ---------- */
+
+static void start_repeat(int b, double now) { rep_btn = b; rep_count = 0; rep_next = now + 0.38; }
+
+static void press(int b)
+{
+    if (b < 0 || b >= B_COUNT || held[b]) return;
+    held[b] = 1;
+    double now = clock_now();
+    if (held[B_SELECT] && held[B_START]) { running = 0; return; }
+    if (b == B_SELECT) { select_down_t = now; select_used = 0; return; }
+    if (b == B_MENU) { brightness = (brightness + 1) % 5; say("BRIGHTNESS %d", brightness); mark_dirty(); return; }
+
+    if (held[B_SELECT]) {   /* Select combos */
+        select_used = 1;
+        help_on = 0;
+        switch (b) {
+        case B_L1: step_patch(-1); break;
+        case B_R1: step_patch(1); break;
+        case B_X: picker = 0; patches_open = 1; patch_sel = cur_patch; patch_confirm = 0; break;
+        case B_A:
+            if (now < save_confirm_until) { save_patch(cur_patch); save_confirm_until = 0; }
+            else { save_confirm_until = now + 2.5; say("SELECT + A AGAIN TO SAVE OVER %02d", cur_patch + 1); }
+            break;
+        case B_L2: nudge_level(-1); start_repeat(b, now); break;
+        case B_R2: nudge_level(1); start_repeat(b, now); break;
+        case B_B:
+            input_mode = (input_mode + 1) % INPUT_MODES;
+            engine_set_input_mode(input_mode);
+            say("INPUT: %s", INPUT_MODE_NAMES[input_mode]);
+            mark_dirty();
+            break;
+        case B_UP: case B_DOWN:
+            brightness += b == B_UP ? 1 : -1;
+            brightness = brightness < 0 ? 0 : brightness > 4 ? 4 : brightness;
+            say("BRIGHTNESS %d", brightness);
+            mark_dirty();
+            break;
+        }
+        return;
+    }
+
+    if (b == B_START) {
+        engine_set_mute(!engine_muted());
+        if (!engine_muted()) say("SOUND ON");
+        return;
+    }
+
+    if (picker) {
+        int n = picker_count();
+        switch (b) {
+        case B_LEFT:  pick_cat = (pick_cat + CAT_COUNT) % (CAT_COUNT + 1); pick_item = 0; break;
+        case B_RIGHT: pick_cat = (pick_cat + 1) % (CAT_COUNT + 1); pick_item = 0; break;
+        case B_UP:    if (n) pick_item = (pick_item + n - 1) % n; break;
+        case B_DOWN:  if (n) pick_item = (pick_item + 1) % n; break;
+        case B_A:     picker_choose(); break;
+        case B_B: case B_X: picker = 0; break;
+        }
+        return;
+    }
+
+    if (patches_open) {
+        if (b != B_Y) patch_confirm = 0;
+        switch (b) {
+        case B_UP:   patch_sel = (patch_sel + NPATCHES - 1) % NPATCHES; start_repeat(b, now); break;
+        case B_DOWN: patch_sel = (patch_sel + 1) % NPATCHES; start_repeat(b, now); break;
+        case B_L1:   patch_sel = patch_sel >= 10 ? patch_sel - 10 : 0; break;
+        case B_R1:   patch_sel = patch_sel + 10 < NPATCHES ? patch_sel + 10 : NPATCHES - 1; break;
+        case B_A:
+            if (patch_get(patch_sel)->used) { load_patch(patch_sel); patches_open = 0; }
+            else say("NOTHING SAVED THERE YET");
+            break;
+        case B_Y:
+            if (patch_confirm && now < patch_confirm_until) { save_patch(patch_sel); patch_confirm = 0; patches_open = 0; }
+            else { patch_confirm = 1; patch_confirm_until = now + 2.5; }
+            break;
+        case B_B: case B_X: patches_open = 0; break;
+        }
+        return;
+    }
+
+    const FxDef *d = sel_fx();
+    switch (b) {
+    case B_LEFT: case B_RIGHT: {
+        int dir = b == B_LEFT ? -1 : 1, to = sel_slot + dir;
+        if (held[B_Y]) {   /* carry the effect along the chain */
+            y_used = 1;
+            if (to >= 0 && to < NSLOTS) {
+                engine_swap(sel_slot, to);
+                int t = sel_param_of[sel_slot]; sel_param_of[sel_slot] = sel_param_of[to]; sel_param_of[to] = t;
+                sel_slot = to;
+                mark_dirty();
+            }
+        } else sel_slot = (sel_slot + dir + NSLOTS) % NSLOTS;
+        break; }
+    case B_UP: case B_DOWN:
+        if (d) {
+            int n = d->nparams;
+            sel_param_of[sel_slot] = (sel_param() + (b == B_UP ? n - 1 : 1)) % n;
+        }
+        break;
+    case B_L1: case B_R1:
+        adjust(b == B_L1 ? -1 : 1, 0);
+        start_repeat(b, now);
+        break;
+    case B_A:
+        if (!d) { open_picker(); break; }
+        engine_set_on(sel_slot, !engine_on(sel_slot));
+        say("%s %s", d->name, engine_on(sel_slot) ? "ON" : "OFF");
+        mark_dirty();
+        break;
+    case B_B:
+        if (!d) break;
+        if (d->act) {
+            if (!engine_on(sel_slot)) { engine_set_on(sel_slot, 1); mark_dirty(); }
+            engine_action(sel_slot);
+        } else if (d->tap_param >= 0) tap(now);
+        break;
+    case B_X: open_picker(); break;
+    case B_Y: y_used = 0; break;
+    case B_L2: nudge_trim(-1); start_repeat(b, now); break;
+    case B_R2: nudge_trim(1); start_repeat(b, now); break;
+    }
+}
+
+static void release(int b)
+{
+    if (b < 0 || b >= B_COUNT || !held[b]) return;
+    held[b] = 0;
+    if (b == rep_btn) rep_btn = -1;
+    if (b == B_SELECT) { select_down_t = -1; help_on = 0; }
+    if (b == B_Y && !y_used && !picker && !patches_open && !held[B_SELECT]) {
+        const FxDef *d = sel_fx();
+        if (d) {
+            const ParamDef *p = &d->p[sel_param()];
+            engine_set_knob(sel_slot, sel_param(), fx_param_default_knob(p));
+            say("%s RESET", p->name);
+            mark_dirty();
+        }
+    }
+}
+
+static void repeat_tick(double now)
+{
+    if (rep_btn < 0 || !held[rep_btn] || now < rep_next) return;
+    rep_count++;
+    rep_next = now + (rep_count < 8 ? 0.08 : 0.04);
+    switch (rep_btn) {
+    case B_L1: case B_R1: if (!patches_open) adjust(rep_btn == B_L1 ? -1 : 1, rep_count); break;
+    case B_L2: case B_R2:
+        if (held[B_SELECT]) nudge_level(rep_btn == B_L2 ? -1 : 1);
+        else nudge_trim(rep_btn == B_L2 ? -1 : 1);
+        rep_next = now + 0.12;
+        break;
+    case B_UP:   if (patches_open) patch_sel = (patch_sel + NPATCHES - 1) % NPATCHES; break;
+    case B_DOWN: if (patches_open) patch_sel = (patch_sel + 1) % NPATCHES; break;
+    }
+}
+
+static int swap_label(int b)
+{
+    if (!nintendo_labels) return b;
+    switch (b) { case B_A: return B_B; case B_B: return B_A; case B_X: return B_Y; case B_Y: return B_X; }
+    return b;
+}
+
+static int key_to_btn(SDL_Keycode k)
+{
+    switch (k) {
+    case SDLK_UP: return B_UP;   case SDLK_DOWN: return B_DOWN;
+    case SDLK_LEFT: return B_LEFT; case SDLK_RIGHT: return B_RIGHT;
+    case SDLK_z: return B_A; case SDLK_x: return B_B; case SDLK_a: return B_X; case SDLK_s: return B_Y;
+    case SDLK_q: return B_L1; case SDLK_w: return B_R1; case SDLK_1: return B_L2; case SDLK_2: return B_R2;
+    case SDLK_RETURN: return B_START; case SDLK_BACKSPACE: return B_SELECT; case SDLK_m: return B_MENU;
+    case SDLK_ESCAPE: running = 0; return -1;
+    }
+    return -1;
+}
+
+static int cbutton_to_btn(int cb)
+{
+    switch (cb) {
+    case SDL_CONTROLLER_BUTTON_DPAD_UP: return B_UP;
+    case SDL_CONTROLLER_BUTTON_DPAD_DOWN: return B_DOWN;
+    case SDL_CONTROLLER_BUTTON_DPAD_LEFT: return B_LEFT;
+    case SDL_CONTROLLER_BUTTON_DPAD_RIGHT: return B_RIGHT;
+    case SDL_CONTROLLER_BUTTON_A: return swap_label(B_A);
+    case SDL_CONTROLLER_BUTTON_B: return swap_label(B_B);
+    case SDL_CONTROLLER_BUTTON_X: return swap_label(B_X);
+    case SDL_CONTROLLER_BUTTON_Y: return swap_label(B_Y);
+    case SDL_CONTROLLER_BUTTON_LEFTSHOULDER: return B_L1;
+    case SDL_CONTROLLER_BUTTON_RIGHTSHOULDER: return B_R1;
+    case SDL_CONTROLLER_BUTTON_START: return B_START;
+    case SDL_CONTROLLER_BUTTON_BACK: return B_SELECT;
+    case SDL_CONTROLLER_BUTTON_GUIDE: return B_MENU;
+    }
+    return -1;
+}
+
+static void trigger(int b, int value)
+{
+    if (value > 16000 && !held[b]) press(b);
+    else if (value < 8000 && held[b]) release(b);
+}
+
+/* ---------- main ---------- */
+
+int main(int argc, char **argv)
+{
+    (void)argc; (void)argv;
+    signal(SIGTERM, on_signal);
+    signal(SIGINT, on_signal);
+    setvbuf(stdout, NULL, _IOLBF, 0);
+    printf("Nimbus %s\n", VERSION);
+
+    load_config();
+    if (strcmp(audio_driver, "auto") != 0) setenv("SDL_AUDIODRIVER", audio_driver, 1);
+    if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_GAMECONTROLLER | SDL_INIT_JOYSTICK) != 0) {
+        printf("SDL_Init failed: %s\n", SDL_GetError());
+        return 1;
+    }
+    perf0 = SDL_GetPerformanceCounter();
+    SDL_GameControllerAddMappingsFromFile("gamecontrollerdb.txt");
+
+    SDL_Window *win = SDL_CreateWindow("Nimbus", SDL_WINDOWPOS_UNDEFINED, SDL_WINDOWPOS_UNDEFINED,
+                                       1024, 768, SDL_WINDOW_FULLSCREEN_DESKTOP);
+    if (!win) win = SDL_CreateWindow("Nimbus", 0, 0, 1024, 768, 0);
+    if (!win) { printf("window failed: %s\n", SDL_GetError()); return 1; }
+    SDL_ShowCursor(SDL_DISABLE);
+    SDL_Renderer *ren = SDL_CreateRenderer(win, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
+    if (!ren) ren = SDL_CreateRenderer(win, -1, SDL_RENDERER_SOFTWARE);
+    if (!ren) { printf("renderer failed: %s\n", SDL_GetError()); return 1; }
+    SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "0");   /* crisp pixels */
+    SDL_Texture *tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, SCR_W, SCR_H);
+
+    SDL_GameController *pad = NULL;
+    SDL_Joystick *joy = NULL;
+    printf("joysticks: %d\n", SDL_NumJoysticks());
+    for (int i = 0; i < SDL_NumJoysticks(); i++) {
+        printf("  %d: %s (mapped: %s)\n", i, SDL_JoystickNameForIndex(i), SDL_IsGameController(i) ? "yes" : "no");
+        if (!pad && !joy) {
+            if (SDL_IsGameController(i)) pad = SDL_GameControllerOpen(i);
+            else joy = SDL_JoystickOpen(i);
+        }
+    }
+
+    engine_init((float)acfg.rate);
+    engine_set_lock(audio_lock, audio_unlock);
+    patch_init("patches.txt");
+    if (!load_state()) load_patch(cur_patch);
+    engine_set_trim(trim_db);
+    engine_set_level(level_db);
+    engine_set_input_mode(input_mode);
+    audio_start(&acfg);
+    screen_init();
+    {
+        const Patch *p = patch_get(cur_patch);
+        say("%02d %s", cur_patch + 1, p && p->used ? p->name : "");
+    }
+
+    uint32_t *fb = malloc(SCR_W * SCR_H * 4);
+    double last = clock_now();
+    UiState ui;
+    memset(&ui, 0, sizeof(ui));
+
+    while (running) {
+        SDL_Event e;
+        while (SDL_PollEvent(&e)) {
+            switch (e.type) {
+            case SDL_QUIT: running = 0; break;
+            case SDL_KEYDOWN: if (!e.key.repeat) press(key_to_btn(e.key.keysym.sym)); break;
+            case SDL_KEYUP: release(key_to_btn(e.key.keysym.sym)); break;
+            case SDL_CONTROLLERBUTTONDOWN: press(cbutton_to_btn(e.cbutton.button)); break;
+            case SDL_CONTROLLERBUTTONUP: release(cbutton_to_btn(e.cbutton.button)); break;
+            case SDL_CONTROLLERAXISMOTION:
+                if (e.caxis.axis == SDL_CONTROLLER_AXIS_TRIGGERLEFT) trigger(B_L2, e.caxis.value);
+                if (e.caxis.axis == SDL_CONTROLLER_AXIS_TRIGGERRIGHT) trigger(B_R2, e.caxis.value);
+                break;
+            case SDL_JOYBUTTONDOWN:
+            case SDL_JOYBUTTONUP:
+                if (pad) break;
+                if (e.type == SDL_JOYBUTTONDOWN) printf("raw button %d down\n", e.jbutton.button);
+                for (int b = 0; b < B_COUNT; b++)
+                    if (raw_btn[b] == e.jbutton.button) {
+                        if (e.type == SDL_JOYBUTTONDOWN) press(b); else release(b);
+                    }
+                break;
+            case SDL_JOYHATMOTION:
+                if (pad) break;
+                {
+                    Uint8 v = e.jhat.value;
+                    int want[4] = { !!(v & SDL_HAT_UP), !!(v & SDL_HAT_DOWN), !!(v & SDL_HAT_LEFT), !!(v & SDL_HAT_RIGHT) };
+                    for (int i = 0; i < 4; i++) {
+                        if (want[i] && !held[B_UP + i]) press(B_UP + i);
+                        if (!want[i] && held[B_UP + i]) release(B_UP + i);
+                    }
+                }
+                break;
+            case SDL_JOYAXISMOTION:
+                if (pad) break;
+                if (e.jaxis.axis == raw_l2_axis) trigger(B_L2, e.jaxis.value);
+                if (e.jaxis.axis == raw_r2_axis) trigger(B_R2, e.jaxis.value);
+                break;
+            case SDL_CONTROLLERDEVICEADDED:
+                if (!pad) { pad = SDL_GameControllerOpen(e.cdevice.which); if (pad && joy) { SDL_JoystickClose(joy); joy = NULL; } }
+                break;
+            case SDL_AUDIODEVICEADDED:
+            case SDL_AUDIODEVICEREMOVED:
+                audio_device_event(e.type == SDL_AUDIODEVICEADDED, e.adevice.iscapture, e.adevice.which);
+                break;
+            }
+        }
+
+        double now = clock_now(), dt = now - last;
+        last = now;
+        if (toast_t > 0) toast_t -= (float)dt;
+        repeat_tick(now);
+        audio_poll(now);
+        if (held[B_SELECT] && !select_used && select_down_t >= 0 && now - select_down_t > 0.6 && !picker && !patches_open) help_on = 1;
+        if (patch_confirm && now > patch_confirm_until) patch_confirm = 0;
+        if (state_dirty && now > state_save_at) save_state();
+
+        SlotSpec spec[NSLOTS];
+        engine_get(spec);
+        const FxDef *d = sel_fx();
+        if (d && sel_param_of[sel_slot] >= d->nparams) sel_param_of[sel_slot] = 0;
+
+        ui.t = now;
+        ui.dt = (float)dt;
+        ui.sel_slot = sel_slot;
+        ui.sel_param = sel_param_of[sel_slot];
+        ui.moving = held[B_Y] && !picker && !patches_open;
+        ui.patch = cur_patch;
+        ui.patch_name = patch_get(cur_patch)->used ? patch_get(cur_patch)->name : "UNSAVED";
+        ui.edited = !patch_same(patch_get(cur_patch), spec);
+        engine_meters(&ui.m);
+        audio_status(&ui.a);
+        ui.trim_db = trim_db;
+        ui.level_db = level_db;
+        ui.input_mode = input_mode;
+        ui.muted = engine_muted();
+        ui.brightness = brightness;
+        ui.toast = toast;
+        ui.toast_a = toast_t > 0.6f ? 1.f : (toast_t > 0 ? toast_t / 0.6f : 0);
+        ui.picker = picker; ui.pick_cat = pick_cat; ui.pick_item = pick_item;
+        ui.patches = patches_open; ui.patch_sel = patch_sel; ui.patch_confirm = patch_confirm;
+        ui.help = help_on;
+
+        screen_draw(fb, &ui);
+        SDL_UpdateTexture(tex, NULL, fb, SCR_W * 4);
+        int w, h; SDL_GetRendererOutputSize(ren, &w, &h);
+        SDL_Rect dst;
+        if (w * 3 > h * 4) { dst.h = h; dst.w = h * 4 / 3; } else { dst.w = w; dst.h = w * 3 / 4; }
+        dst.x = (w - dst.w) / 2; dst.y = (h - dst.h) / 2;
+        SDL_SetRenderDrawColor(ren, 0, 0, 0, 255);
+        SDL_RenderClear(ren);
+        SDL_RenderCopy(ren, tex, NULL, &dst);
+        SDL_RenderPresent(ren);
+
+        double spent = clock_now() - now;
+        if (spent < 0.033) SDL_Delay((Uint32)((0.033 - spent) * 1000));
+    }
+
+    save_state();
+    audio_stop();
+    engine_shutdown();
+    free(fb);
+    if (pad) SDL_GameControllerClose(pad);
+    if (joy) SDL_JoystickClose(joy);
+    SDL_DestroyTexture(tex);
+    SDL_DestroyRenderer(ren);
+    SDL_DestroyWindow(win);
+    SDL_Quit();
+    printf("bye\n");
+    return 0;
+}
