@@ -367,7 +367,7 @@ static void picker_choose(void)
     if (def != sel_fx()) {
         if (!engine_set_fx(sel_slot, def)) { say("NOT ENOUGH MEMORY FOR THAT"); return; }
         sel_param_of[sel_slot] = 0;
-        say("SLOT %d: %s", sel_slot + 1, def->name);
+        say("HOOK %d: %s", sel_slot + 1, def->name);
         mark_dirty();
     }
     mode = M_SETTINGS;   /* straight on to shaping it */
@@ -538,7 +538,7 @@ static void press(int b)
         switch (b) {
         case B_LEFT:  carry(-1); break;
         case B_RIGHT: carry(1); break;
-        case B_A:     mode = M_CHAIN; if (sel_slot != move_from) say("MOVED TO SLOT %d", sel_slot + 1); break;
+        case B_A:     mode = M_CHAIN; if (sel_slot != move_from) say("MOVED TO HOOK %d", sel_slot + 1); break;
         case B_B:     while (sel_slot != move_from) carry(sel_slot < move_from ? 1 : -1); mode = M_CHAIN; break;
         }
         break;

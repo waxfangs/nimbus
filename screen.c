@@ -100,7 +100,7 @@ static void draw_still_lake(float ph)
         for (int i = 0; i < 90; i++)
             dr_px((int)(hash(i, 1) * SCR_W), (int)(hash(i, 2) * (HORIZON - 30)), WHITE, s.stars * (0.25f + 0.55f * hash(i, 4)));
     if (s.sun_y < 1.05f) {   /* the sun crosses from left (dawn) to right (dusk) */
-        float sx = 90 + ph / 0.62f * 330, sy = 20 + s.sun_y * 120;
+        float sx = 128 + ph / 0.62f * 300, sy = 20 + s.sun_y * 120;
         Col sc = col_mix(col(255, 246, 220), col(255, 160, 90), fminf(1.f, s.sun_y));
         dr_glow(sx, sy, 46, sc, 0.25f);
         dr_disc(sx, sy, 12, sc, 1.f);
@@ -295,7 +295,8 @@ static float slot_x(int i) { return 96.f + (float)i * 64.f; }
 
 static void tag(float cx, int y, const char *name, int sel, int dim)
 {
-    int tw = dr_text_w(name, 1) + 8;
+    int tw = dr_text_w(name, 1);
+    tw += tw > 54 ? 3 : 8;   /* the longest names still fit between hooks */
     dr_round((int)cx - tw / 2 + 1, y + 1, tw, 11, 3, col(0, 0, 0), 0.3f);
     dr_round((int)cx - tw / 2, y, tw, 11, 3, sel ? CREAM : col_scale(CREAM, dim ? 0.6f : 0.88f), 1.f);
     dr_text_c((int)cx, y + 2, name, 1, INKC, 1.f);
@@ -593,33 +594,20 @@ static void tray(const UiState *u)
     }
     const FxDef *list[32];
     int n = fx_in_category(u->pick_cat, list, 32);
-    int cols = 2, rows = 3, cw = (w - 23) / cols, ch = 76;
-    int first_row = u->pick_item / cols - (rows - 1);
-    if (first_row < 0) first_row = 0;
-    if (first_row > 0) dr_text_c(SCR_W / 2, y + 40, G_UP, 1, CREAM, 0.8f);
-    if ((first_row + rows) * cols < n) dr_text_c(SCR_W / 2, y + h - 30, G_DOWN, 1, CREAM, 0.8f);
-    for (int i = first_row * cols; i < n && i < (first_row + rows) * cols; i++) {
-        int k = i - first_row * cols;
-        int cx = x + 10 + (k % cols) * (cw + 3), cy = y + 44 + (k / cols) * (ch + 4), s = i == u->pick_item;
-        dr_round(cx, cy, cw, ch, 6, BOX_D, 1.f);
-        dr_round_line(cx, cy, cw, ch, 6, s ? CREAM : BOX_L, s ? 1.f : 0.8f);
-        if (s) dr_glow((float)cx + 28, (float)cy + 34, 26, screen_hue(u->pick_cat), 0.35f);
-        draw_lure(u->pick_cat, (float)cx + 28, (float)cy + 36, 1, u->t);
-        dr_text(cx + 52, cy + 18, list[i]->name, 1, s ? CREAM : col(200, 220, 205), 1.f);
-        if (engine_fx(u->sel_slot) == list[i]) dr_text_r(cx + cw - 8, cy + 18, "ON THE LINE", 1, screen_hue(u->pick_cat), 0.9f);
-        /* the description on two lines */
-        char a[48], b[48];
-        const char *ab = list[i]->about;
-        if ((int)strlen(ab) <= 26) { snprintf(a, sizeof(a), "%s", ab); b[0] = 0; }
-        else {
-            int cut = 26;
-            while (cut > 0 && ab[cut] != ' ') cut--;
-            if (cut == 0) cut = 26;
-            snprintf(a, sizeof(a), "%.*s", cut, ab);
-            snprintf(b, sizeof(b), "%.26s", ab + cut + (ab[cut] == ' '));
-        }
-        dr_text(cx + 52, cy + 34, a, 1, col(140, 170, 150), 1.f);
-        dr_text(cx + 52, cy + 46, b, 1, col(140, 170, 150), 1.f);
+    /* one compartment per lure, in a column, so Up / Down go straight down the list */
+    int rows = 5, rh = 44, first = u->pick_item - (rows - 1);
+    if (first < 0) first = 0;
+    if (first > 0) dr_text_c(SCR_W / 2, y + 39, G_UP, 1, CREAM, 0.8f);
+    if (first + rows < n) dr_text_c(SCR_W / 2, y + 44 + rows * rh, G_DOWN, 1, CREAM, 0.8f);
+    for (int i = first; i < n && i < first + rows; i++) {
+        int cx = x + 10, cy = y + 46 + (i - first) * rh, cw = w - 20, s = i == u->pick_item;
+        dr_round(cx, cy, cw, rh - 4, 6, BOX_D, 1.f);
+        dr_round_line(cx, cy, cw, rh - 4, 6, s ? CREAM : BOX_L, s ? 1.f : 0.8f);
+        if (s) dr_glow((float)cx + 26, (float)cy + 20, 22, screen_hue(u->pick_cat), 0.35f);
+        draw_lure(u->pick_cat, (float)cx + 26, (float)cy + 22, 1, u->t);
+        dr_text(cx + 54, cy + 9, list[i]->name, 1, s ? CREAM : col(200, 220, 205), 1.f);
+        if (engine_fx(u->sel_slot) == list[i]) dr_text_r(cx + cw - 10, cy + 9, "ON THE LINE", 1, screen_hue(u->pick_cat), 0.9f);
+        dr_text(cx + 54, cy + 23, list[i]->about, 1, s ? col(170, 200, 180) : col(130, 160, 140), 1.f);
     }
     if (n == 0) dr_text_c(SCR_W / 2, y + 120, "NOTHING IN THIS TRAY YET", 1, MOSS, 1.f);
     dr_text_c(SCR_W / 2, y + h - 16, G_LEFT G_RIGHT " TRAY   " G_UP G_DOWN " LURE   A TIE IT ON   B CLOSE", 1, CREAM, 0.85f);
