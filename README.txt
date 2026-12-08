@@ -18,15 +18,31 @@ different from a delay after a reverb. Effects you switch off ring out
 naturally instead of cutting dead.
 
 CONTROLS
+Pick an effect in the chain, then decide what to do with it.
+
+In the chain
 Left / Right        choose a slot
-Up / Down           choose a setting
-L1 / R1             turn the setting down / up (hold to sweep)
-A                   effect on / off
-B                   tap tempo (delays, Tide), or the effect's action
+A                   slot menu: SETTINGS, CHANGE EFFECT, MOVE, ON/OFF, REMOVE
+                    (on an empty slot, A goes straight to the effect list)
+B                   effect on / off (tails ring out)
+Down                adjust its settings
+X                   tap tempo (delays, Tide), or the effect's action
                     (Freeze: catch the sound / let it go)
-X                   choose the effect for this slot
-Y + Left / Right    move the effect along the chain
-Y (tap)             reset the setting to its default
+
+Adjusting settings
+Up / Down           choose a setting
+Left / Right        turn it (hold to sweep)
+Y                   reset it to its default
+B                   back to the chain
+
+Moving an effect
+Left / Right        carry it along the chain
+A                   drop it here
+B                   put it back where it was
+
+Removing asks you to press A a second time, so nothing goes by accident.
+
+Anywhere
 L2 / R2             input trim
 Start               mute / unmute
 Select + L1 / R1    previous / next patch

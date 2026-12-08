@@ -30,7 +30,7 @@ static const Col HUES[CAT_COUNT + 1] = {
     { 170, 246, 136 },   /* strange: phosphor green */
     { 150, 150, 170 },   /* clear */
 };
-static const char *TAB_NAMES[CAT_COUNT + 1] = { "REVERB", "DELAY", "MOD", "FILTER", "TEXTURE", "STRANGE", "CLEAR" };
+static const char *TAB_NAMES[CAT_COUNT] = { "REVERB", "DELAY", "MOD", "FILTER", "TEXTURE", "STRANGE" };
 
 Col screen_hue(int c) { return HUES[c >= 0 && c <= CAT_COUNT ? c : CAT_COUNT]; }
 
@@ -176,13 +176,16 @@ static void thread_and_tiles(const UiState *u)
     for (int i = 0; i < NSLOTS; i++) {
         const FxDef *d = engine_fx(i);
         int sel = i == u->sel_slot;
-        int x = tile_x(i), y = TILE_Y - (sel ? 4 : 0);
+        int focus = sel && (u->mode == M_CHAIN || u->mode == M_MENU || u->mode == M_MOVE);
+        int moving = sel && u->mode == M_MOVE;
+        int x = tile_x(i), y = TILE_Y - (moving ? 12 : focus ? 4 : 0);
+        if (moving) dr_glow(x + TILE_W / 2, y + TILE_H / 2, 52.f, WHITE, 0.10f);
         int cx = x + TILE_W / 2;
         char num[4];
         snprintf(num, sizeof(num), "%d", i + 1);
         if (!d) {
             dr_round(x, y, TILE_W, TILE_H, 9, INK, 0.55f);
-            dr_dashed_round(x, y, TILE_W, TILE_H, 9, sel ? WHITE : DIM, sel ? 0.8f : 0.5f);
+            dr_dashed_round(x, y, TILE_W, TILE_H, 9, sel ? WHITE : DIM, focus ? 0.9f : sel ? 0.6f : 0.4f);
             dr_text_c(cx, y + 24, "+", 2, sel ? WHITE : DIM, 0.8f);
             dr_text_c(cx, y + 48, "EMPTY", 1, DIM, 1.f);
             dr_text_c(cx, y + 74, num, 1, DIM, 0.7f);
@@ -192,7 +195,8 @@ static void thread_and_tiles(const UiState *u)
             float act = fminf(1.f, sqrtf(show_slot[i]) * 1.6f);
             dr_round(x, y, TILE_W, TILE_H, 9, CARD, 0.9f);
             if (on) dr_round(x, y, TILE_W, TILE_H, 9, hue, 0.08f + 0.06f * act);
-            dr_round_line(x, y, TILE_W, TILE_H, 9, sel ? hue : DIM, sel ? 0.95f : 0.45f);
+            dr_round_line(x, y, TILE_W, TILE_H, 9, sel ? hue : DIM, focus ? 1.f : sel ? 0.6f : 0.45f);
+            if (focus) dr_round_line(x - 2, y - 2, TILE_W + 4, TILE_H + 4, 11, hue, 0.35f);
             float oy = y + 24;
             if (on) {
                 dr_glow(cx, oy, 16.f + 8.f * act, hue, 0.25f + 0.45f * act);
@@ -211,17 +215,20 @@ static void thread_and_tiles(const UiState *u)
             dr_text_c(cx, y + 74, num, 1, DIM, 0.7f);
         }
         if (sel) {
-            dr_text_c(cx, TILE_Y + TILE_H + 5, G_UP, 1, WHITE, 0.8f);
-            if (u->moving) {
-                dr_text(x - 9, THREAD_Y - 3, G_LEFT, 1, WHITE, 0.9f);
-                dr_text(x + TILE_W + 4, THREAD_Y - 3, G_RIGHT, 1, WHITE, 0.9f);
-            }
+            if (moving) {
+                float p = 0.6f + 0.4f * (float)sin(u->t * 5);
+                if (i > 0) dr_text(x - 12, y + TILE_H / 2 - 7, G_LEFT, 2, WHITE, p);
+                if (i < NSLOTS - 1) dr_text(x + TILE_W + 2, y + TILE_H / 2 - 7, G_RIGHT, 2, WHITE, p);
+                dr_text_c(cx, TILE_Y + TILE_H + 5, "MOVING", 1, WHITE, 0.9f);
+            } else dr_text_c(cx, TILE_Y + TILE_H + 5, G_UP, 1, WHITE, focus ? 0.9f : 0.4f);
         }
     }
 }
 
 static void param_row(int y, const ParamDef *p, float knob, int sel, Col hue)
 {
+    /* sel: 0 = plain, 1 = chosen but not adjusting, 2 = adjusting */
+    if (sel == 1) sel = 0;
     if (sel) dr_round(16, y - 2, SCR_W - 32, 17, 6, hue, 0.12f);
     dr_text(28, y + 3, p->name, 1, sel ? WHITE : SOFT, 1.f);
     int x0 = 118, x1 = 386;
@@ -253,13 +260,15 @@ static void card(const UiState *u)
     int x = 10, y = 178, w = SCR_W - 20, h = 174;
     const FxDef *d = engine_fx(u->sel_slot);
     Col hue = d ? screen_hue(d->category) : DIM;
-    dr_round(x, y, w, h, 12, CARD, 0.82f);
-    dr_round_line(x, y, w, h, 12, hue, 0.3f);
+    int active = u->mode == M_SETTINGS;
+    dr_round(x, y, w, h, 12, CARD, active ? 0.9f : 0.82f);
+    dr_round_line(x, y, w, h, 12, hue, active ? 0.9f : 0.3f);
+    if (active) dr_round_line(x - 2, y - 2, w + 4, h + 4, 14, hue, 0.3f);
     char buf[48];
     if (!d) {
         snprintf(buf, sizeof(buf), "SLOT %d IS EMPTY", u->sel_slot + 1);
         dr_text(26, y + 16, buf, 2, SOFT, 1.f);
-        dr_text(26, y + 46, "PRESS X TO CHOOSE AN EFFECT", 1, DIM, 1.f);
+        dr_text(26, y + 46, "PRESS A TO CHOOSE AN EFFECT", 1, DIM, 1.f);
         return;
     }
     int on = engine_on(u->sel_slot);
@@ -275,14 +284,15 @@ static void card(const UiState *u)
     const char *b = d->action ? d->action : d->tap_param >= 0 ? "TAP" : NULL;
     if (b) {
         int lit = engine_action_active(u->sel_slot);
-        snprintf(buf, sizeof(buf), "B %s", b);
+        snprintf(buf, sizeof(buf), "X %s", b);
         int bw = dr_text_w(buf, 1) + 16;
         dr_round(px - sw - 8 - bw, y + 12, bw, 13, 6, hue, lit ? 0.9f : 0.15f);
         dr_text_c(px - sw - 8 - bw / 2, y + 15, buf, 1, lit ? INK : hue, 1.f);
     }
 
     for (int p = 0; p < d->nparams; p++)
-        param_row(y + 56 + p * 19, &d->p[p], engine_knob(u->sel_slot, p), p == u->sel_param, hue);
+        param_row(y + 56 + p * 19, &d->p[p], engine_knob(u->sel_slot, p), p == u->sel_param ? (active ? 2 : 1) : 0, hue);
+    if (!active) dr_text_r(SCR_W - 26, y + 32, G_DOWN " TO ADJUST", 1, DIM, 0.8f);
 }
 
 static void footer(const UiState *u)
@@ -297,10 +307,54 @@ static void footer(const UiState *u)
         dr_text_c(SCR_W / 2, 362, u->toast, 1, WHITE, u->toast_a);
         return;
     }
-    dr_text_c(SCR_W / 2, 362, "X EFFECT   A ON/OFF   L1/R1 ADJUST   HOLD SELECT: HELP", 1, DIM, 0.8f);
+    const FxDef *d = engine_fx(u->sel_slot);
+    char buf[96];
+    switch (u->mode) {
+    case M_CHAIN:
+        if (!d) snprintf(buf, sizeof(buf), G_LEFT G_RIGHT " SLOT   A CHOOSE EFFECT   HOLD SELECT: HELP");
+        else {
+            const char *act = d->action ? d->action : d->tap_param >= 0 ? "TAP" : NULL;
+            char xs[24] = "";
+            if (act) snprintf(xs, sizeof(xs), "   X %s", act);
+            snprintf(buf, sizeof(buf), G_LEFT G_RIGHT " SLOT   A MENU   B ON/OFF   " G_DOWN " ADJUST%s", xs);
+        }
+        break;
+    case M_MENU:     snprintf(buf, sizeof(buf), G_UP G_DOWN " CHOOSE   A OK   B BACK"); break;
+    case M_SETTINGS: snprintf(buf, sizeof(buf), G_UP G_DOWN " SETTING   " G_LEFT G_RIGHT " TURN   Y RESET   A ON/OFF   B BACK"); break;
+    case M_MOVE:     snprintf(buf, sizeof(buf), G_LEFT G_RIGHT " CARRY IT   A DROP HERE   B PUT IT BACK"); break;
+    default:         buf[0] = 0;
+    }
+    dr_text_c(SCR_W / 2, 362, buf, 1, DIM, 0.85f);
 }
 
 /* ---------- overlays ---------- */
+
+static void slot_menu(const UiState *u)
+{
+    const FxDef *d = engine_fx(u->sel_slot);
+    if (!d) return;
+    Col hue = screen_hue(d->category);
+    const char *items[MENU_COUNT] = { "SETTINGS", "CHANGE EFFECT", "MOVE",
+                                      engine_on(u->sel_slot) ? "TURN OFF" : "TURN ON",
+                                      u->remove_confirm ? "A AGAIN: REMOVE" : "REMOVE" };
+    int w = 132, h = 18 + MENU_COUNT * 18;
+    int x = tile_x(u->sel_slot) + TILE_W / 2 - w / 2;
+    if (x < 8) x = 8;
+    if (x + w > SCR_W - 8) x = SCR_W - 8 - w;
+    int y = TILE_Y + TILE_H + 14;
+    dr_round(x + 3, y + 4, w, h, 10, col(0, 0, 0), 0.4f);   /* shadow */
+    dr_round(x, y, w, h, 10, col(26, 26, 48), 0.98f);
+    dr_round_line(x, y, w, h, 10, hue, 0.8f);
+    for (int i = 0; i < MENU_COUNT; i++) {
+        int ry = y + 9 + i * 18;
+        int s = i == u->menu_sel;
+        int danger = i == MENU_REMOVE;
+        Col c = danger ? (u->remove_confirm ? RED : col(255, 150, 150)) : s ? WHITE : SOFT;
+        if (s) dr_round(x + 5, ry - 3, w - 10, 15, 6, danger ? RED : hue, danger ? 0.25f : 0.22f);
+        dr_text(x + 16, ry + 1, items[i], 1, c, 1.f);
+        if (s) dr_text(x + 7, ry + 1, G_RIGHT, 1, danger ? RED : hue, 1.f);
+    }
+}
 
 static void panel(int x, int y, int w, int h, Col edge)
 {
@@ -317,8 +371,8 @@ static void picker(const UiState *u)
     snprintf(buf, sizeof(buf), "CHOOSE AN EFFECT FOR SLOT %d", u->sel_slot + 1);
     dr_text_c(SCR_W / 2, 58, buf, 1, SOFT, 1.f);
     /* category tabs */
-    int tw = (SCR_W - 80) / (CAT_COUNT + 1);
-    for (int c = 0; c <= CAT_COUNT; c++) {
+    int tw = (SCR_W - 80) / CAT_COUNT;
+    for (int c = 0; c < CAT_COUNT; c++) {
         int tx = 40 + c * tw;
         int s = c == u->pick_cat;
         Col h = screen_hue(c);
@@ -328,11 +382,7 @@ static void picker(const UiState *u)
     dr_text(30, 79, G_LEFT, 1, DIM, 0.8f);
     dr_text(SCR_W - 35, 79, G_RIGHT, 1, DIM, 0.8f);
 
-    if (u->pick_cat == PICK_CLEAR) {
-        dr_round(40, 108, SCR_W - 80, 34, 8, hue, 0.16f);
-        dr_text(54, 114, "EMPTY THIS SLOT", 2, WHITE, 1.f);
-        dr_text(54, 150, "REMOVES THE EFFECT FROM THE CHAIN", 1, SOFT, 1.f);
-    } else {
+    {
         const FxDef *list[32];
         int n = fx_in_category(u->pick_cat, list, 32);
         int rows = 6, first = u->pick_item - rows + 1;
@@ -383,14 +433,13 @@ static void help(const UiState *u)
 {
     panel(20, 12, SCR_W - 40, 360, col(200, 190, 255));
     static const char *L[][2] = {
-        { G_LEFT " " G_RIGHT, "CHOOSE A SLOT" },
-        { G_UP " " G_DOWN, "CHOOSE A SETTING" },
-        { "L1 / R1", "TURN IT DOWN / UP (HOLD TO SWEEP)" },
-        { "A", "EFFECT ON / OFF (TAILS RING OUT)" },
-        { "B", "TAP TEMPO, OR THE EFFECT'S ACTION" },
-        { "X", "CHOOSE THE EFFECT FOR THIS SLOT" },
-        { "Y + " G_LEFT " " G_RIGHT, "MOVE THE EFFECT ALONG THE CHAIN" },
-        { "Y (TAP)", "RESET THIS SETTING" },
+        { G_LEFT " " G_RIGHT, "CHOOSE A SLOT IN THE CHAIN" },
+        { "A", "SLOT MENU: SETTINGS / CHANGE / MOVE / ON-OFF / REMOVE" },
+        { "B", "EFFECT ON / OFF (TAILS RING OUT)" },
+        { G_DOWN, "ADJUST ITS SETTINGS" },
+        { "X", "TAP TEMPO, OR THE EFFECT'S ACTION (FREEZE)" },
+        { "IN SETTINGS", G_UP G_DOWN " SETTING  " G_LEFT G_RIGHT " TURN  Y RESET  B BACK" },
+        { "MOVING", G_LEFT G_RIGHT " CARRY  A DROP  B PUT BACK" },
         { "L2 / R2", "INPUT TRIM" },
         { "START", "MUTE / UNMUTE" },
         { "SEL + L1/R1", "PREVIOUS / NEXT PATCH" },
@@ -457,8 +506,9 @@ void screen_draw(uint32_t *fb, const UiState *u)
     thread_and_tiles(u);
     card(u);
     footer(u);
-    if (u->picker) picker(u);
-    else if (u->patches) patch_list(u);
+    if (u->mode == M_MENU) slot_menu(u);
+    if (u->mode == M_PICKER) picker(u);
+    else if (u->mode == M_PATCHES) patch_list(u);
     else if (u->help) help(u);
 
     static const float BRIGHT[5] = { 0.75f, 0.9f, 1.f, 1.2f, 1.4f };

@@ -14,7 +14,7 @@
 #include "screen.h"
 #include "log.h"
 
-#define VERSION "0.2"
+#define VERSION "0.3"
 
 enum { B_UP, B_DOWN, B_LEFT, B_RIGHT, B_A, B_B, B_X, B_Y,
        B_L1, B_R1, B_L2, B_R2, B_START, B_SELECT, B_MENU, B_COUNT };
@@ -40,12 +40,14 @@ static double state_save_at;
 
 /* screen state */
 static int sel_slot, sel_param_of[NSLOTS];
-static int picker, pick_cat, pick_item;
-static int patches_open, patch_sel, patch_confirm;
+static int mode = M_CHAIN;
+static int menu_sel, remove_confirm, move_from;
+static int pick_cat, pick_item;
+static int patch_sel, patch_confirm;
 static double patch_confirm_until, save_confirm_until;
 static int help_on;
 static double select_down_t = -1;
-static int select_used, y_used;
+static int select_used;
 static char toast[64];
 static float toast_t;
 
@@ -227,10 +229,18 @@ static void tap(double now)
     mark_dirty();
 }
 
+/* ---------- modes ----------
+ * CHAIN     pick a slot with Left/Right
+ * MENU      what to do with that slot: settings, change, move, on/off, remove
+ * SETTINGS  Up/Down pick a setting, Left/Right turn it
+ * MOVE      Left/Right carry the effect, A drop, B put it back
+ * PICKER    choose an effect for the slot
+ * PATCHES   load / save patches */
+
 static void open_picker(void)
 {
     const FxDef *d = sel_fx();
-    picker = 1;
+    mode = M_PICKER;
     pick_cat = d ? d->category : 0;
     pick_item = 0;
     if (d) {
@@ -242,27 +252,23 @@ static void open_picker(void)
 
 static int picker_count(void)
 {
-    if (pick_cat == PICK_CLEAR) return 1;
     const FxDef *list[32];
     return fx_in_category(pick_cat, list, 32);
 }
 
 static void picker_choose(void)
 {
-    const FxDef *def = NULL;
-    if (pick_cat != PICK_CLEAR) {
-        const FxDef *list[32];
-        int n = fx_in_category(pick_cat, list, 32);
-        if (pick_item >= n) return;
-        def = list[pick_item];
+    const FxDef *list[32];
+    int n = fx_in_category(pick_cat, list, 32);
+    if (pick_item >= n) return;
+    const FxDef *def = list[pick_item];
+    if (def != sel_fx()) {
+        if (!engine_set_fx(sel_slot, def)) { say("NOT ENOUGH MEMORY FOR THAT"); return; }
+        sel_param_of[sel_slot] = 0;
+        say("SLOT %d: %s", sel_slot + 1, def->name);
+        mark_dirty();
     }
-    if (def && def == sel_fx()) { picker = 0; return; }
-    if (!engine_set_fx(sel_slot, def)) { say("NOT ENOUGH MEMORY FOR THAT"); return; }
-    sel_param_of[sel_slot] = 0;
-    picker = 0;
-    if (def) say("SLOT %d: %s", sel_slot + 1, def->name);
-    else say("SLOT %d EMPTIED", sel_slot + 1);
-    mark_dirty();
+    mode = M_SETTINGS;   /* straight on to shaping it */
 }
 
 static void next_output(void)
@@ -280,6 +286,55 @@ static void next_output(void)
     mark_dirty();
 }
 
+static void toggle_slot(void)
+{
+    const FxDef *d = sel_fx();
+    if (!d) return;
+    engine_set_on(sel_slot, !engine_on(sel_slot));
+    say("%s %s", d->name, engine_on(sel_slot) ? "ON" : "OFF");
+    mark_dirty();
+}
+
+static void slot_action(double now)
+{
+    const FxDef *d = sel_fx();
+    if (!d) return;
+    if (d->act) {
+        if (!engine_on(sel_slot)) { engine_set_on(sel_slot, 1); mark_dirty(); }
+        engine_action(sel_slot);
+    } else if (d->tap_param >= 0) tap(now);
+}
+
+/* carry the selected effect one place along the chain */
+static void carry(int dir)
+{
+    int to = sel_slot + dir;
+    if (to < 0 || to >= NSLOTS) return;
+    engine_swap(sel_slot, to);
+    int t = sel_param_of[sel_slot]; sel_param_of[sel_slot] = sel_param_of[to]; sel_param_of[to] = t;
+    sel_slot = to;
+    mark_dirty();
+}
+
+static void menu_do(void)
+{
+    const FxDef *d = sel_fx();
+    switch (menu_sel) {
+    case MENU_SETTINGS: mode = M_SETTINGS; break;
+    case MENU_CHANGE:   open_picker(); break;
+    case MENU_MOVE:     mode = M_MOVE; move_from = sel_slot; break;
+    case MENU_ONOFF:    toggle_slot(); mode = M_CHAIN; break;
+    case MENU_REMOVE:
+        if (!remove_confirm) { remove_confirm = 1; return; }
+        engine_set_fx(sel_slot, NULL);
+        say("%s REMOVED", d ? d->name : "EFFECT");
+        mark_dirty();
+        mode = M_CHAIN;
+        break;
+    }
+    remove_confirm = 0;
+}
+
 /* ---------- buttons ---------- */
 
 static void start_repeat(int b, double now) { rep_btn = b; rep_count = 0; rep_next = now + 0.38; }
@@ -293,14 +348,14 @@ static void press(int b)
     if (b == B_SELECT) { select_down_t = now; select_used = 0; return; }
     if (b == B_MENU) { brightness = (brightness + 1) % 5; say("BRIGHTNESS %d", brightness); mark_dirty(); return; }
 
-    if (held[B_SELECT]) {   /* Select combos */
+    if (held[B_SELECT]) {   /* Select combos work everywhere */
         select_used = 1;
         help_on = 0;
         switch (b) {
-        case B_Y: y_used = 1; next_output(); break;
+        case B_Y: next_output(); break;
         case B_L1: step_patch(-1); break;
         case B_R1: step_patch(1); break;
-        case B_X: picker = 0; patches_open = 1; patch_sel = cur_patch; patch_confirm = 0; break;
+        case B_X: mode = M_PATCHES; patch_sel = cur_patch; patch_confirm = 0; break;
         case B_A:
             if (now < save_confirm_until) { save_patch(cur_patch); save_confirm_until = 0; }
             else { save_confirm_until = now + 2.5; say("SELECT + A AGAIN TO SAVE OVER %02d", cur_patch + 1); }
@@ -323,86 +378,92 @@ static void press(int b)
         return;
     }
 
-    if (b == B_START) {
-        engine_set_mute(!engine_muted());
-        if (!engine_muted()) say("SOUND ON");
-        return;
-    }
+    /* everywhere: mute and input trim */
+    if (b == B_START) { engine_set_mute(!engine_muted()); if (!engine_muted()) say("SOUND ON"); return; }
+    if (b == B_L2 || b == B_R2) { nudge_trim(b == B_L2 ? -1 : 1); start_repeat(b, now); return; }
 
-    if (picker) {
+    const FxDef *d = sel_fx();
+    switch (mode) {
+    case M_CHAIN:
+        switch (b) {
+        case B_LEFT:  sel_slot = (sel_slot + NSLOTS - 1) % NSLOTS; break;
+        case B_RIGHT: sel_slot = (sel_slot + 1) % NSLOTS; break;
+        case B_A:     if (d) { mode = M_MENU; menu_sel = MENU_SETTINGS; remove_confirm = 0; } else open_picker(); break;
+        case B_B:     toggle_slot(); break;
+        case B_X:     slot_action(now); break;
+        case B_DOWN:  if (d) mode = M_SETTINGS; break;
+        }
+        break;
+
+    case M_MENU:
+        switch (b) {
+        case B_UP:   menu_sel = (menu_sel + MENU_COUNT - 1) % MENU_COUNT; remove_confirm = 0; break;
+        case B_DOWN: menu_sel = (menu_sel + 1) % MENU_COUNT; remove_confirm = 0; break;
+        case B_A:    menu_do(); break;
+        case B_B:    mode = M_CHAIN; remove_confirm = 0; break;
+        }
+        break;
+
+    case M_SETTINGS:
+        if (!d) { mode = M_CHAIN; break; }
+        switch (b) {
+        case B_UP:   sel_param_of[sel_slot] = (sel_param() + d->nparams - 1) % d->nparams; break;
+        case B_DOWN: sel_param_of[sel_slot] = (sel_param() + 1) % d->nparams; break;
+        case B_LEFT: case B_RIGHT: case B_L1: case B_R1:
+            adjust(b == B_LEFT || b == B_L1 ? -1 : 1, 0);
+            start_repeat(b, now);
+            break;
+        case B_Y: {
+            const ParamDef *p = &d->p[sel_param()];
+            engine_set_knob(sel_slot, sel_param(), fx_param_default_knob(p));
+            say("%s RESET", p->name);
+            mark_dirty();
+            break; }
+        case B_X: slot_action(now); break;
+        case B_A: toggle_slot(); break;
+        case B_B: mode = M_CHAIN; break;
+        }
+        break;
+
+    case M_MOVE:
+        switch (b) {
+        case B_LEFT:  carry(-1); break;
+        case B_RIGHT: carry(1); break;
+        case B_A:     mode = M_CHAIN; if (sel_slot != move_from) say("MOVED TO SLOT %d", sel_slot + 1); break;
+        case B_B:     while (sel_slot != move_from) carry(sel_slot < move_from ? 1 : -1); mode = M_CHAIN; break;
+        }
+        break;
+
+    case M_PICKER: {
         int n = picker_count();
         switch (b) {
-        case B_LEFT:  pick_cat = (pick_cat + CAT_COUNT) % (CAT_COUNT + 1); pick_item = 0; break;
-        case B_RIGHT: pick_cat = (pick_cat + 1) % (CAT_COUNT + 1); pick_item = 0; break;
+        case B_LEFT:  pick_cat = (pick_cat + CAT_COUNT - 1) % CAT_COUNT; pick_item = 0; break;
+        case B_RIGHT: pick_cat = (pick_cat + 1) % CAT_COUNT; pick_item = 0; break;
         case B_UP:    if (n) pick_item = (pick_item + n - 1) % n; break;
         case B_DOWN:  if (n) pick_item = (pick_item + 1) % n; break;
         case B_A:     picker_choose(); break;
-        case B_B: case B_X: picker = 0; break;
+        case B_B:     mode = M_CHAIN; break;
         }
-        return;
-    }
+        break; }
 
-    if (patches_open) {
+    case M_PATCHES:
         if (b != B_Y) patch_confirm = 0;
         switch (b) {
         case B_UP:   patch_sel = (patch_sel + NPATCHES - 1) % NPATCHES; start_repeat(b, now); break;
         case B_DOWN: patch_sel = (patch_sel + 1) % NPATCHES; start_repeat(b, now); break;
-        case B_L1:   patch_sel = patch_sel >= 10 ? patch_sel - 10 : 0; break;
-        case B_R1:   patch_sel = patch_sel + 10 < NPATCHES ? patch_sel + 10 : NPATCHES - 1; break;
+        case B_L1: case B_LEFT:  patch_sel = patch_sel >= 10 ? patch_sel - 10 : 0; break;
+        case B_R1: case B_RIGHT: patch_sel = patch_sel + 10 < NPATCHES ? patch_sel + 10 : NPATCHES - 1; break;
         case B_A:
-            if (patch_get(patch_sel)->used) { load_patch(patch_sel); patches_open = 0; }
+            if (patch_get(patch_sel)->used) { load_patch(patch_sel); mode = M_CHAIN; }
             else say("NOTHING SAVED THERE YET");
             break;
         case B_Y:
-            if (patch_confirm && now < patch_confirm_until) { save_patch(patch_sel); patch_confirm = 0; patches_open = 0; }
+            if (patch_confirm && now < patch_confirm_until) { save_patch(patch_sel); patch_confirm = 0; mode = M_CHAIN; }
             else { patch_confirm = 1; patch_confirm_until = now + 2.5; }
             break;
-        case B_B: case B_X: patches_open = 0; break;
-        }
-        return;
-    }
-
-    const FxDef *d = sel_fx();
-    switch (b) {
-    case B_LEFT: case B_RIGHT: {
-        int dir = b == B_LEFT ? -1 : 1, to = sel_slot + dir;
-        if (held[B_Y]) {   /* carry the effect along the chain */
-            y_used = 1;
-            if (to >= 0 && to < NSLOTS) {
-                engine_swap(sel_slot, to);
-                int t = sel_param_of[sel_slot]; sel_param_of[sel_slot] = sel_param_of[to]; sel_param_of[to] = t;
-                sel_slot = to;
-                mark_dirty();
-            }
-        } else sel_slot = (sel_slot + dir + NSLOTS) % NSLOTS;
-        break; }
-    case B_UP: case B_DOWN:
-        if (d) {
-            int n = d->nparams;
-            sel_param_of[sel_slot] = (sel_param() + (b == B_UP ? n - 1 : 1)) % n;
+        case B_B: mode = M_CHAIN; break;
         }
         break;
-    case B_L1: case B_R1:
-        adjust(b == B_L1 ? -1 : 1, 0);
-        start_repeat(b, now);
-        break;
-    case B_A:
-        if (!d) { open_picker(); break; }
-        engine_set_on(sel_slot, !engine_on(sel_slot));
-        say("%s %s", d->name, engine_on(sel_slot) ? "ON" : "OFF");
-        mark_dirty();
-        break;
-    case B_B:
-        if (!d) break;
-        if (d->act) {
-            if (!engine_on(sel_slot)) { engine_set_on(sel_slot, 1); mark_dirty(); }
-            engine_action(sel_slot);
-        } else if (d->tap_param >= 0) tap(now);
-        break;
-    case B_X: open_picker(); break;
-    case B_Y: y_used = 0; break;
-    case B_L2: nudge_trim(-1); start_repeat(b, now); break;
-    case B_R2: nudge_trim(1); start_repeat(b, now); break;
     }
 }
 
@@ -412,15 +473,6 @@ static void release(int b)
     held[b] = 0;
     if (b == rep_btn) rep_btn = -1;
     if (b == B_SELECT) { select_down_t = -1; help_on = 0; }
-    if (b == B_Y && !y_used && !picker && !patches_open && !held[B_SELECT]) {
-        const FxDef *d = sel_fx();
-        if (d) {
-            const ParamDef *p = &d->p[sel_param()];
-            engine_set_knob(sel_slot, sel_param(), fx_param_default_knob(p));
-            say("%s RESET", p->name);
-            mark_dirty();
-        }
-    }
 }
 
 static void repeat_tick(double now)
@@ -429,14 +481,16 @@ static void repeat_tick(double now)
     rep_count++;
     rep_next = now + (rep_count < 8 ? 0.08 : 0.04);
     switch (rep_btn) {
-    case B_L1: case B_R1: if (!patches_open) adjust(rep_btn == B_L1 ? -1 : 1, rep_count); break;
+    case B_LEFT: case B_RIGHT: case B_L1: case B_R1:
+        if (mode == M_SETTINGS) adjust(rep_btn == B_LEFT || rep_btn == B_L1 ? -1 : 1, rep_count);
+        break;
     case B_L2: case B_R2:
         if (held[B_SELECT]) nudge_level(rep_btn == B_L2 ? -1 : 1);
         else nudge_trim(rep_btn == B_L2 ? -1 : 1);
         rep_next = now + 0.12;
         break;
-    case B_UP:   if (patches_open) patch_sel = (patch_sel + NPATCHES - 1) % NPATCHES; break;
-    case B_DOWN: if (patches_open) patch_sel = (patch_sel + 1) % NPATCHES; break;
+    case B_UP:   if (mode == M_PATCHES) patch_sel = (patch_sel + NPATCHES - 1) % NPATCHES; break;
+    case B_DOWN: if (mode == M_PATCHES) patch_sel = (patch_sel + 1) % NPATCHES; break;
     }
 }
 
@@ -600,7 +654,7 @@ int main(int argc, char **argv)
         if (toast_t > 0) toast_t -= (float)dt;
         repeat_tick(now);
         audio_poll(now);
-        if (held[B_SELECT] && !select_used && select_down_t >= 0 && now - select_down_t > 0.6 && !picker && !patches_open) help_on = 1;
+        if (held[B_SELECT] && !select_used && select_down_t >= 0 && now - select_down_t > 0.6 && mode != M_PICKER && mode != M_PATCHES) help_on = 1;
         if (patch_confirm && now > patch_confirm_until) patch_confirm = 0;
         if (state_dirty && now > state_save_at) save_state();
 
@@ -613,7 +667,9 @@ int main(int argc, char **argv)
         ui.dt = (float)dt;
         ui.sel_slot = sel_slot;
         ui.sel_param = sel_param_of[sel_slot];
-        ui.moving = held[B_Y] && !picker && !patches_open;
+        ui.mode = mode;
+        ui.menu_sel = menu_sel;
+        ui.remove_confirm = remove_confirm;
         ui.patch = cur_patch;
         ui.patch_name = patch_get(cur_patch)->used ? patch_get(cur_patch)->name : "UNSAVED";
         ui.edited = !patch_same(patch_get(cur_patch), spec);
@@ -634,8 +690,8 @@ int main(int argc, char **argv)
         ui.brightness = brightness;
         ui.toast = toast;
         ui.toast_a = toast_t > 0.6f ? 1.f : (toast_t > 0 ? toast_t / 0.6f : 0);
-        ui.picker = picker; ui.pick_cat = pick_cat; ui.pick_item = pick_item;
-        ui.patches = patches_open; ui.patch_sel = patch_sel; ui.patch_confirm = patch_confirm;
+        ui.pick_cat = pick_cat; ui.pick_item = pick_item;
+        ui.patch_sel = patch_sel; ui.patch_confirm = patch_confirm;
         ui.help = help_on;
 
         screen_draw(fb, &ui);

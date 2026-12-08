@@ -51,38 +51,31 @@ int main(void)
     snprintf(u.a.driver, sizeof(u.a.driver), "alsa");
     u.brightness = 2;
     u.sel_slot = 2; u.sel_param = 1;
-    screen_draw(fb, &u); save("1-main", fb);
-
-    engine_set_on(1, 0);
-    u.sel_slot = 1; u.sel_param = 0; u.edited = 1; u.toast = "TAPE ECHO OFF"; u.toast_a = 1;
-    screen_draw(fb, &u); save("2-echo-off", fb);
+    u.mode = M_CHAIN;
+    screen_draw(fb, &u); save("1-chain", fb);
+    u.mode = M_MENU; u.menu_sel = MENU_MOVE;
+    screen_draw(fb, &u); save("2-menu", fb);
+    u.menu_sel = MENU_REMOVE; u.remove_confirm = 1;
+    screen_draw(fb, &u); save("3-remove", fb);
+    u.remove_confirm = 0;
+    u.mode = M_SETTINGS;
+    screen_draw(fb, &u); save("4-settings", fb);
+    u.mode = M_MOVE; u.sel_slot = 1;
+    screen_draw(fb, &u); save("5-move", fb);
 
     engine_load(patch_get(4)->slot);
-    engine_action(0);
-    u.sel_slot = 0; u.toast = NULL; u.edited = 0; u.patch = 4; u.patch_name = patch_get(4)->name;
-    screen_draw(fb, &u); save("3-freeze", fb);
+    u.mode = M_CHAIN; u.sel_slot = 0; u.patch = 4; u.patch_name = patch_get(4)->name;
+    screen_draw(fb, &u); save("6-freeze-chain", fb);
+    u.sel_slot = 3;
+    screen_draw(fb, &u); save("7-empty", fb);
 
-    u.sel_slot = 3; u.moving = 0;
-    screen_draw(fb, &u); save("4-empty", fb);
-
-    engine_load(patch_get(5)->slot);
-    u.sel_slot = 0; u.sel_param = 2; u.patch = 5; u.patch_name = patch_get(5)->name;
-    screen_draw(fb, &u); save("5-resonator", fb);
-
-    u.picker = 1; u.pick_cat = CAT_DELAY; u.pick_item = 1;
-    screen_draw(fb, &u); save("6-picker", fb);
-    u.picker = 0;
-
-    u.patches = 1; u.patch_sel = 6;
-    screen_draw(fb, &u); save("7-patches", fb);
-    u.patches = 0;
-
-    u.help = 1;
-    screen_draw(fb, &u); save("8-help", fb);
-    u.help = 0;
-
-    u.a.in_ok = 0; u.muted = 1;
-    screen_draw(fb, &u); save("9-noinput-muted", fb);
+    u.sel_slot = 0;
+    u.mode = M_PICKER; u.pick_cat = CAT_DELAY; u.pick_item = 1;
+    screen_draw(fb, &u); save("8-picker", fb);
+    u.mode = M_PATCHES; u.patch_sel = 6;
+    screen_draw(fb, &u); save("9-patches", fb);
+    u.mode = M_CHAIN; u.help = 1;
+    screen_draw(fb, &u); save("10-help", fb);
     free(fb);
     return 0;
 }
