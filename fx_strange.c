@@ -237,3 +237,160 @@ const FxDef FX_RESONATOR = {
     .has_tail = 1, .tap_param = -1, .load = 0.15f,
     .create = res_create, .destroy = res_destroy, .process = res_process, .reset = res_reset,
 };
+
+/* ======================= GRAIN CLOUD ======================= */
+/* Scatters the last few seconds into a swarm of tiny overlapping grains. */
+
+#define GC_MAX 24
+static const char *const GC_PITCH[] = { "NONE", "OCTAVES", "FIFTHS", "DRIFT" };
+
+typedef struct { int on; float d, step, age, len, gl, gr; } CGrain;
+
+typedef struct {
+    float sr;
+    Delay dl, dr;
+    CGrain g[GC_MAX];
+    float next;
+    Rng rng;
+} Cloud;
+
+static void *cloud_create(float sr)
+{
+    Cloud *c = calloc(1, sizeof(Cloud));
+    if (!c) return NULL;
+    if (!delay_init(&c->dl, (int)(5.f * sr)) || !delay_init(&c->dr, (int)(5.f * sr))) {
+        delay_free(&c->dl); delay_free(&c->dr); free(c); return NULL;
+    }
+    c->sr = sr;
+    rng_seed(&c->rng, 0xC10D);
+    return c;
+}
+static void cloud_destroy(void *st) { Cloud *c = st; delay_free(&c->dl); delay_free(&c->dr); free(c); }
+static void cloud_reset(void *st)
+{
+    Cloud *c = st;
+    delay_clear(&c->dl); delay_clear(&c->dr);
+    for (int i = 0; i < GC_MAX; i++) c->g[i].on = 0;
+}
+
+static float cloud_ratio(Cloud *c, int mode)
+{
+    float u = rng_f(&c->rng);
+    switch (mode) {
+    case 1: return u < 0.5f ? 1.f : u < 0.75f ? 2.f : 0.5f;
+    case 2: return u < 0.4f ? 1.f : u < 0.7f ? 1.4983071f : u < 0.85f ? 2.f : 0.7491535f;
+    case 3: return exp2f(rng_bi(&c->rng) * 0.04f);   /* about +-50 cents */
+    }
+    return 1.f;
+}
+
+static void cloud_spawn(Cloud *c, float len, float spread, int mode)
+{
+    for (int i = 0; i < GC_MAX; i++) {
+        CGrain *g = &c->g[i];
+        if (g->on) continue;
+        float ratio = cloud_ratio(c, mode);
+        float maxd = (float)delay_size(&c->dl) - 8.f;
+        float need = 4.f + (ratio > 1.f ? len * (ratio - 1.f) : 0.f);   /* never overtake the write head */
+        float room = maxd - (ratio < 1.f ? len * (1.f - ratio) : 0.f);
+        g->d = clampf(need + rng_f(&c->rng) * spread, need, room);
+        g->step = 1.f - ratio;
+        g->len = len;
+        g->age = 0;
+        float s = rng_bi(&c->rng) * 0.8f;
+        g->gl = 1.f - (s > 0 ? s : 0);
+        g->gr = 1.f - (s < 0 ? -s : 0);
+        g->on = 1;
+        return;
+    }
+}
+
+static void cloud_process(void *st, float *l, float *r, int n, const float *v)
+{
+    Cloud *c = st;
+    /* v: size ms, density /s, spread s, pitch, mix */
+    float sr = c->sr;
+    float len = v[0] * sr / 1000.f, spread = v[2] * sr;
+    float every = sr / v[1];
+    int mode = (int)v[3];
+    float norm = 1.3f / sqrtf(fmaxf(1.f, v[1] * v[0] / 1000.f));
+    float dry, wet;
+    mix_gains(v[4], &dry, &wet);
+    for (int i = 0; i < n; i++) {
+        delay_write(&c->dl, l[i]);
+        delay_write(&c->dr, r[i]);
+        if ((c->next -= 1.f) <= 0.f) {
+            cloud_spawn(c, len, spread, mode);
+            c->next = every * (0.5f + rng_f(&c->rng));
+        }
+        float ol = 0, orr = 0;
+        for (int k = 0; k < GC_MAX; k++) {
+            CGrain *g = &c->g[k];
+            if (!g->on) continue;
+            float w = 0.5f - 0.5f * cosf(TAU * g->age / g->len);
+            ol += delay_read(&c->dl, g->d) * w * g->gl;
+            orr += delay_read(&c->dr, g->d) * w * g->gr;
+            g->d += g->step;
+            if (++g->age >= g->len) g->on = 0;
+        }
+        l[i] = l[i] * dry + ol * norm * wet;
+        r[i] = r[i] * dry + orr * norm * wet;
+    }
+}
+
+const FxDef FX_GRAIN_CLOUD = {
+    .key = "grain_cloud", .name = "GRAINS", .about = "Scatters sound into a swarm of particles",
+    .category = CAT_STRANGE, .nparams = 5,
+    .p = {
+        { "SIZE",    30.f, 600.f, 180.f, CURVE_EXP, UNIT_MS },
+        { "DENSITY", 2.f, 60.f, 14.f, CURVE_EXP, UNIT_INT },
+        { "SPREAD",  0.05f, 4.f, 1.f, CURVE_EXP, UNIT_SEC },
+        { "PITCH",   0.f, 3.f, 0.f, CURVE_LIN, UNIT_LABEL, GC_PITCH, 4 },
+        { "MIX",     0.f, 1.f, 0.5f, CURVE_LIN, UNIT_PCT },
+    },
+    .has_tail = 1, .tap_param = -1, .load = 0.4f,
+    .create = cloud_create, .destroy = cloud_destroy, .process = cloud_process, .reset = cloud_reset,
+};
+
+/* ======================= RING MOD ======================= */
+
+typedef struct { float sr, pl, pr; Wander wn; } RingMod;
+
+static void *ring_create(float sr)
+{
+    RingMod *m = calloc(1, sizeof(RingMod));
+    if (!m) return NULL;
+    m->sr = sr;
+    wander_init(&m->wn, 0x819);
+    return m;
+}
+static void ring_destroy(void *st) { free(st); }
+
+static void ring_process(void *st, float *l, float *r, int n, const float *v)
+{
+    RingMod *m = st;
+    /* v: freq, drift, spread, mix */
+    float dry, wet;
+    mix_gains(v[3], &dry, &wet);
+    float spread = 1.f + v[2] * 0.03f;
+    for (int i = 0; i < n; i++) {
+        float hz = v[0] * exp2f(v[1] * wander_step(&m->wn, 0.12f / m->sr));
+        m->pl += hz / m->sr;          if (m->pl >= 1.f) m->pl -= 1.f;
+        m->pr += hz * spread / m->sr; if (m->pr >= 1.f) m->pr -= 1.f;
+        l[i] = l[i] * dry + l[i] * sinf(TAU * m->pl) * wet;
+        r[i] = r[i] * dry + r[i] * sinf(TAU * m->pr) * wet;
+    }
+}
+
+const FxDef FX_RING_MOD = {
+    .key = "ring_mod", .name = "RING MOD", .about = "Metallic, bell-like tones",
+    .category = CAT_STRANGE, .nparams = 4,
+    .p = {
+        { "FREQ",   20.f, 3000.f, 180.f, CURVE_EXP, UNIT_HZ },
+        { "DRIFT",  0.f, 1.f, 0.3f, CURVE_LIN, UNIT_PCT },
+        { "SPREAD", 0.f, 1.f, 0.5f, CURVE_LIN, UNIT_PCT },
+        { "MIX",    0.f, 1.f, 0.5f, CURVE_LIN, UNIT_PCT },
+    },
+    .has_tail = 0, .tap_param = -1, .load = 0.05f,
+    .create = ring_create, .destroy = ring_destroy, .process = ring_process,
+};

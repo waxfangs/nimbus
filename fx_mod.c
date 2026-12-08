@@ -133,3 +133,149 @@ const FxDef FX_TIDE = {
     .has_tail = 0, .tap_param = 0, .load = 0.05f,
     .create = tide_create, .destroy = tide_destroy, .process = tide_process,
 };
+
+/* ======================= PHASER ======================= */
+
+static const char *const PHASER_STAGES[] = { "4", "6", "8" };
+#define PH_MAX 8
+
+typedef struct {
+    float sr;
+    float ph;
+    float x1[2][PH_MAX], y1[2][PH_MAX];
+    float a[2];
+    float last[2];
+    int count;
+} Phaser;
+
+static void *phaser_create(float sr)
+{
+    Phaser *p = calloc(1, sizeof(Phaser));
+    if (!p) return NULL;
+    p->sr = sr;
+    return p;
+}
+static void phaser_destroy(void *st) { free(st); }
+static void phaser_reset(void *st)
+{
+    Phaser *p = st;
+    memset(p->x1, 0, sizeof(p->x1)); memset(p->y1, 0, sizeof(p->y1));
+    p->last[0] = p->last[1] = 0;
+}
+
+static void phaser_process(void *st, float *l, float *r, int n, const float *v)
+{
+    Phaser *p = st;
+    /* v: rate, depth, feedback, stages, mix */
+    float inc = v[0] / p->sr, depth = v[1], fb = v[2] * 0.9f;
+    int stages = 4 + 2 * (int)v[3];
+    if (stages > PH_MAX) stages = PH_MAX;
+    float dry, wet;
+    mix_gains(v[4], &dry, &wet);
+    for (int i = 0; i < n; i++) {
+        p->ph += inc;
+        if (p->ph >= 1.f) p->ph -= 1.f;
+        if ((p->count++ & 7) == 0)
+            for (int c = 0; c < 2; c++) {
+                float pos = 0.5f + 0.5f * depth * sinf(TAU * (p->ph + 0.25f * c));
+                float fc = 150.f * powf(30.f, pos);
+                float t = tanf(PI_F * fc / p->sr);
+                p->a[c] = (t - 1.f) / (t + 1.f);
+            }
+        float *io[2] = { &l[i], &r[i] };
+        for (int c = 0; c < 2; c++) {
+            float x = *io[c];
+            float y = soft_clip(x + fb * p->last[c]);
+            for (int s = 0; s < stages; s++) {
+                float o = p->a[c] * y + p->x1[c][s] - p->a[c] * p->y1[c][s];
+                p->x1[c][s] = y;
+                p->y1[c][s] = o;
+                y = o;
+            }
+            p->last[c] = y;
+            *io[c] = x * dry + y * wet;
+        }
+    }
+}
+
+const FxDef FX_PHASER = {
+    .key = "phaser", .name = "PHASER", .about = "Slow, swirling sweeps through the sound",
+    .category = CAT_MOD, .nparams = 5,
+    .p = {
+        { "RATE",     0.02f, 4.f, 0.15f, CURVE_EXP, UNIT_HZ },
+        { "DEPTH",    0.f, 1.f, 0.7f, CURVE_LIN, UNIT_PCT },
+        { "FEEDBACK", 0.f, 1.f, 0.45f, CURVE_LIN, UNIT_PCT },
+        { "STAGES",   0.f, 2.f, 1.f, CURVE_LIN, UNIT_LABEL, PHASER_STAGES, 3 },
+        { "MIX",      0.f, 1.f, 0.5f, CURVE_LIN, UNIT_PCT },
+    },
+    .has_tail = 0, .tap_param = -1, .load = 0.15f,
+    .create = phaser_create, .destroy = phaser_destroy, .process = phaser_process, .reset = phaser_reset,
+};
+
+/* ======================= TREMOLO ======================= */
+
+static const char *const TREM_SHAPES[] = { "SINE", "PULSE", "WANDER" };
+
+typedef struct {
+    float sr;
+    float ph;
+    Wander wl, wr;
+    float gl, gr;
+} Tremolo;
+
+static void *trem_create(float sr)
+{
+    Tremolo *t = calloc(1, sizeof(Tremolo));
+    if (!t) return NULL;
+    t->sr = sr;
+    t->gl = t->gr = 1.f;
+    wander_init(&t->wl, 0x7E3);
+    wander_init(&t->wr, 0x7E4);
+    return t;
+}
+static void trem_destroy(void *st) { free(st); }
+
+static float trem_shape(int shape, float ph)
+{
+    float s = sinf(TAU * ph);
+    if (shape == 1) s = soft_clip(s * 3.f);
+    return 0.5f + 0.5f * s;
+}
+
+static void trem_process(void *st, float *l, float *r, int n, const float *v)
+{
+    Tremolo *t = st;
+    /* v: rate, depth, shape, stereo */
+    float inc = v[0] / t->sr, depth = v[1], off = v[3] * 0.5f;
+    int shape = (int)v[2];
+    float smooth = onepole_coef(120.f, t->sr);
+    for (int i = 0; i < n; i++) {
+        t->ph += inc;
+        if (t->ph >= 1.f) t->ph -= 1.f;
+        float a, b;
+        if (shape == 2) {
+            a = 0.5f + 0.5f * wander_step(&t->wl, inc * 2.f);
+            b = v[3] > 0.01f ? 0.5f + 0.5f * wander_step(&t->wr, inc * 2.f) : a;
+        } else {
+            a = trem_shape(shape, t->ph);
+            b = trem_shape(shape, t->ph + off);
+        }
+        t->gl += (1.f - depth * (1.f - a) - t->gl) * smooth;
+        t->gr += (1.f - depth * (1.f - b) - t->gr) * smooth;
+        l[i] *= t->gl;
+        r[i] *= t->gr;
+    }
+}
+
+const FxDef FX_TREMOLO = {
+    .key = "tremolo", .name = "TREMOLO", .about = "Pulsing volume, from shimmer to throb",
+    .category = CAT_MOD, .nparams = 4,
+    .p = {
+        { "RATE",   0.1f, 12.f, 4.f, CURVE_EXP, UNIT_HZ },
+        { "DEPTH",  0.f, 1.f, 0.5f, CURVE_LIN, UNIT_PCT },
+        { "SHAPE",  0.f, 2.f, 0.f, CURVE_LIN, UNIT_LABEL, TREM_SHAPES, 3 },
+        { "STEREO", 0.f, 1.f, 0.3f, CURVE_LIN, UNIT_PCT },
+    },
+    .has_tail = 0, .tap_param = -1, .load = 0.05f,
+    .create = trem_create, .destroy = trem_destroy, .process = trem_process,
+};

@@ -171,16 +171,70 @@ static void factory(void)
     fx(p, 0, "hall", 1, 30, 1.0f, 80, 6000, 0.6f, 0.6f);
     fx(p, 1, "shimmer", 1, 25, 0.3f, 3, 5000, 0.35f, D);
 }
+
+/* Patches added with later effects. They only go into empty patch slots, so
+ * nothing you've saved is ever overwritten. Returns how many were added. */
+static int added;
+static Patch *fresh(int i, const char *name)
+{
+    if (patches[i].used) return NULL;
+    added++;
+    return named(i, name);
+}
+#define FX(...) do { if (p) fx(p, __VA_ARGS__); } while (0)
+static int factory_more(void)
+{
+    Patch *p;
+    added = 0;
+    /* PLATE: decay predelay tone mix         PING-PONG: time fb tone width mix
+     * BLUR ECHO: time fb blur tone mix        PHASER: rate depth fb stages mix
+     * TREMOLO: rate depth shape stereo        VOWEL: vowel drift speed reso mix
+     * BITCRUSH: bits rate tone mix            VINYL DUST: crackle pops surface wobble warmth
+     * SWELL: attack sense depth               GRAINS: size density spread pitch mix
+     * RING MOD: freq drift spread mix */
+    p = fresh(10, "SLOW BLOOM");
+    FX(0, "swell", 1, 2.0f, 0.5f, 1.f, D, D, D);
+    FX(1, "chorus", 1, 0.2f, 0.5f, 0.9f, 0.4f, D, D);
+    FX(2, "blur_echo", 1, 520, 0.65f, 0.7f, 3500, 0.45f, D);
+    FX(3, "plate", 1, 6, 20, 7000, 0.35f, D, D);
+
+    p = fresh(11, "PARTICLES");
+    FX(0, "grain_cloud", 1, 220, 18, 1.5f, 0, 0.6f, D);
+    FX(1, "hall", 1, 10, 0.85f, 40, 5000, 0.5f, 0.45f);
+
+    p = fresh(12, "OLD RECORD");
+    FX(0, "vinyl", 1, 0.45f, 0.2f, 0.2f, 0.3f, 0.55f, D);
+    FX(1, "bitcrush", 1, 11, 16000, 7000, 0.25f, D, D);
+    FX(2, "plate", 1, 2.5f, 10, 6000, 0.3f, D, D);
+
+    p = fresh(13, "SINGING PHASE");
+    FX(0, "vowel", 1, 3, 0.5f, 0.07f, 0.6f, 0.75f, D);
+    FX(1, "phaser", 1, 0.08f, 0.8f, 0.5f, 1, 0.5f, D);
+    FX(2, "ping_pong", 1, 600, 0.5f, 4500, 1.f, 0.35f, D);
+    FX(3, "hall", 1, 8, 0.75f, 30, 5000, 0.4f, 0.4f);
+
+    p = fresh(14, "BELL GARDEN");
+    FX(0, "ring_mod", 1, 330, 0.2f, 0.6f, 0.3f, D, D);
+    FX(1, "ping_pong", 1, 450, 0.55f, 6000, 1.f, 0.4f, D);
+    FX(2, "shimmer", 1, 14, 0.45f, 0, 7000, 0.45f, D);
+
+    p = fresh(15, "OCTAVE SPARKLE");
+    FX(0, "grain_cloud", 1, 140, 24, 0.8f, 1, 0.5f, D);
+    FX(1, "tremolo", 1, 0.4f, 0.35f, 2, 0.8f, D, D);
+    FX(2, "plate", 1, 8, 30, 9000, 0.4f, D, D);
+    return added;
+}
+#undef FX
 #undef D
 
 void patch_init(const char *path)
 {
     if (path) snprintf(file_path, sizeof(file_path), "%s", path);
     memset(patches, 0, sizeof(patches));
-    if (!load_file()) {
-        factory();
-        save_file();
-    }
+    if (!load_file()) factory();
+    else if (!factory_more()) return;
+    factory_more();
+    save_file();
 }
 
 void patch_store(int i, const SlotSpec spec[NSLOTS], const char *name)

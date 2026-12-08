@@ -73,3 +73,92 @@ const FxDef FX_DRIFT = {
     .has_tail = 0, .tap_param = -1, .load = 0.15f,
     .create = drift_create, .destroy = drift_destroy, .process = drift_process, .reset = drift_reset,
 };
+
+/* ======================= VOWEL ======================= */
+/* Three formant filters, like a throat: the synth sings A, E, I, O, U,
+ * and can drift slowly between them. */
+
+static const char *const VOWELS[] = { "A", "E", "I", "O", "U" };
+static const float FORMANTS[5][3] = {
+    { 800.f, 1150.f, 2900.f },
+    { 400.f, 1700.f, 2600.f },
+    { 280.f, 2200.f, 2950.f },
+    { 450.f, 800.f, 2830.f },
+    { 325.f, 700.f, 2530.f },
+};
+static const float FORMANT_GAIN[3] = { 1.f, 0.6f, 0.32f };
+
+typedef struct {
+    float sr;
+    Svf f[2][3];
+    Wander wn;
+    float pos_s;
+    int count;
+} Vowel;
+
+static void *vowel_create(float sr)
+{
+    Vowel *v = calloc(1, sizeof(Vowel));
+    if (!v) return NULL;
+    v->sr = sr;
+    v->pos_s = -1;
+    wander_init(&v->wn, 0xA0E1);
+    for (int c = 0; c < 2; c++) for (int k = 0; k < 3; k++) svf_set(&v->f[c][k], FORMANTS[0][k], 0.8f, sr);
+    return v;
+}
+static void vowel_destroy(void *st) { free(st); }
+static void vowel_reset(void *st)
+{
+    Vowel *v = st;
+    for (int c = 0; c < 2; c++) for (int k = 0; k < 3; k++) v->f[c][k].ic1 = v->f[c][k].ic2 = 0;
+}
+
+static void vowel_process(void *st, float *l, float *r, int n, const float *p)
+{
+    Vowel *v = st;
+    /* p: vowel, drift, speed, reso, mix */
+    float base = p[0], drift = p[1] * 2.f, inc = p[2] / v->sr, res = 0.55f + 0.42f * p[3];
+    if (v->pos_s < 0) v->pos_s = base;
+    float glide = onepole_coef(6.f, v->sr) * 16.f;
+    float makeup = 1.6f + 2.4f * p[3];   /* narrower formants pass less: make it up */
+    float dry, wet;
+    mix_gains(p[4], &dry, &wet);
+    for (int i = 0; i < n; i++) {
+        if ((v->count++ & 15) == 0) {
+            float target = clampf(base + drift * wander_step(&v->wn, inc * 16.f), 0.f, 4.f);
+            v->pos_s += (target - v->pos_s) * clampf(glide, 0.f, 1.f);
+            int a = (int)v->pos_s;
+            if (a > 3) a = 3;
+            float t = v->pos_s - (float)a;
+            for (int k = 0; k < 3; k++) {
+                float hz = FORMANTS[a][k] + (FORMANTS[a + 1][k] - FORMANTS[a][k]) * t;
+                svf_set(&v->f[0][k], hz, res, v->sr);
+                svf_set(&v->f[1][k], hz * 1.015f, res, v->sr);   /* a hair apart for width */
+            }
+        }
+        float *io[2] = { &l[i], &r[i] };
+        for (int c = 0; c < 2; c++) {
+            float x = *io[c], y = 0;
+            for (int k = 0; k < 3; k++) {
+                float bp;
+                svf_tick(&v->f[c][k], x, &bp, NULL);
+                y += bp * v->f[c][k].k * FORMANT_GAIN[k];
+            }
+            *io[c] = x * dry + soft_clip(y * makeup) * wet;
+        }
+    }
+}
+
+const FxDef FX_VOWEL = {
+    .key = "vowel", .name = "VOWEL", .about = "Makes the synth sing: A, E, I, O, U",
+    .category = CAT_FILTER, .nparams = 5,
+    .p = {
+        { "VOWEL", 0.f, 4.f, 0.f, CURVE_LIN, UNIT_LABEL, VOWELS, 5 },
+        { "DRIFT", 0.f, 1.f, 0.4f, CURVE_LIN, UNIT_PCT },
+        { "SPEED", 0.02f, 2.f, 0.1f, CURVE_EXP, UNIT_HZ },
+        { "RESO",  0.f, 1.f, 0.6f, CURVE_LIN, UNIT_PCT },
+        { "MIX",   0.f, 1.f, 0.7f, CURVE_LIN, UNIT_PCT },
+    },
+    .has_tail = 0, .tap_param = -1, .load = 0.15f,
+    .create = vowel_create, .destroy = vowel_destroy, .process = vowel_process, .reset = vowel_reset,
+};

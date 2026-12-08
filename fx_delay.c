@@ -153,3 +153,152 @@ const FxDef FX_REVERSE = {
     .has_tail = 1, .tap_param = 0, .load = 0.3f,
     .create = rev_create, .destroy = rev_destroy, .process = rev_process, .reset = rev_reset,
 };
+
+/* ======================= PING-PONG ======================= */
+
+typedef struct {
+    float sr;
+    Delay dl, dr;
+    float t_s, glide;
+    float lp_l, lp_r;
+} PingPong;
+
+static void *pp_create(float sr)
+{
+    PingPong *e = calloc(1, sizeof(PingPong));
+    if (!e) return NULL;
+    if (!delay_init(&e->dl, (int)(2.1f * sr)) || !delay_init(&e->dr, (int)(2.1f * sr))) {
+        delay_free(&e->dl); delay_free(&e->dr); free(e); return NULL;
+    }
+    e->sr = sr;
+    e->glide = 1.f - expf(-1.f / (0.08f * sr));
+    e->t_s = -1;
+    return e;
+}
+static void pp_destroy(void *st) { PingPong *e = st; delay_free(&e->dl); delay_free(&e->dr); free(e); }
+static void pp_reset(void *st) { PingPong *e = st; delay_clear(&e->dl); delay_clear(&e->dr); e->lp_l = e->lp_r = 0; }
+
+static void pp_process(void *st, float *l, float *r, int n, const float *v)
+{
+    PingPong *e = st;
+    /* v: time, feedback, tone, width, mix */
+    float target = v[0] * e->sr / 1000.f;
+    if (e->t_s < 0) e->t_s = target;
+    float fb = v[1], a = onepole_coef(v[2], e->sr), w = v[3];
+    float maxd = (float)delay_size(&e->dl) - 8.f;
+    float dry, wet;
+    mix_gains(v[4], &dry, &wet);
+    for (int i = 0; i < n; i++) {
+        e->t_s += (target - e->t_s) * e->glide;
+        float d = clampf(e->t_s, 3.f, maxd);
+        float ol = delay_read_cubic(&e->dl, d), orr = delay_read_cubic(&e->dr, d);
+        e->lp_l += a * (ol - e->lp_l);
+        e->lp_r += a * (orr - e->lp_r);
+        float x = (l[i] + r[i]) * 0.5f;
+        delay_write(&e->dl, soft_clip(x + fb * e->lp_r));   /* left hears the right's echo... */
+        delay_write(&e->dr, soft_clip(fb * e->lp_l));       /* ...and the right hears the left's */
+        float wl = e->lp_l * (0.5f + 0.5f * w) + e->lp_r * (0.5f - 0.5f * w);
+        float wr = e->lp_r * (0.5f + 0.5f * w) + e->lp_l * (0.5f - 0.5f * w);
+        l[i] = l[i] * dry + wl * wet;
+        r[i] = r[i] * dry + wr * wet;
+    }
+}
+
+const FxDef FX_PING_PONG = {
+    .key = "ping_pong", .name = "PING-PONG", .about = "Echoes that bounce left and right",
+    .category = CAT_DELAY, .nparams = 5,
+    .p = {
+        { "TIME",     50.f, 2000.f, 380.f, CURVE_EXP, UNIT_MS },
+        { "FEEDBACK", 0.f,  0.95f,  0.5f,  CURVE_LIN, UNIT_PCT },
+        { "TONE",     1200.f, 14000.f, 5000.f, CURVE_EXP, UNIT_HZ },
+        { "WIDTH",    0.f,  1.f,    1.f,   CURVE_LIN, UNIT_PCT },
+        { "MIX",      0.f,  1.f,    0.4f,  CURVE_LIN, UNIT_PCT },
+    },
+    .has_tail = 1, .tap_param = 0, .load = 0.25f,
+    .create = pp_create, .destroy = pp_destroy, .process = pp_process, .reset = pp_reset,
+};
+
+/* ======================= BLUR ECHO ======================= */
+/* Every repeat passes through diffusers, so the echoes smear and melt into reverb. */
+
+#define BLUR_AP 4
+static const float BLUR_MS[BLUR_AP] = { 7.3f, 11.9f, 17.1f, 23.7f };
+
+typedef struct {
+    float sr;
+    Delay dl, dr;
+    Allpass apl[BLUR_AP], apr[BLUR_AP];
+    float t_s, glide;
+    float lp_l, lp_r, hp_l, hp_r;
+} BlurEcho;
+
+static void blur_free(BlurEcho *e)
+{
+    delay_free(&e->dl); delay_free(&e->dr);
+    for (int i = 0; i < BLUR_AP; i++) { delay_free(&e->apl[i].d); delay_free(&e->apr[i].d); }
+}
+
+static void *blur_create(float sr)
+{
+    BlurEcho *e = calloc(1, sizeof(BlurEcho));
+    if (!e) return NULL;
+    int ok = delay_init(&e->dl, (int)(1.6f * sr)) && delay_init(&e->dr, (int)(1.6f * sr));
+    for (int i = 0; i < BLUR_AP; i++) {
+        e->apl[i].len = (int)(BLUR_MS[i] * sr / 1000.f);
+        e->apr[i].len = (int)(BLUR_MS[i] * 1.13f * sr / 1000.f);
+        ok = ok && delay_init(&e->apl[i].d, e->apl[i].len + 4) && delay_init(&e->apr[i].d, e->apr[i].len + 4);
+    }
+    if (!ok) { blur_free(e); free(e); return NULL; }
+    e->sr = sr;
+    e->glide = 1.f - expf(-1.f / (0.1f * sr));
+    e->t_s = -1;
+    return e;
+}
+static void blur_destroy(void *st) { blur_free(st); free(st); }
+static void blur_reset(void *st)
+{
+    BlurEcho *e = st;
+    delay_clear(&e->dl); delay_clear(&e->dr);
+    for (int i = 0; i < BLUR_AP; i++) { delay_clear(&e->apl[i].d); delay_clear(&e->apr[i].d); }
+    e->lp_l = e->lp_r = e->hp_l = e->hp_r = 0;
+}
+
+static void blur_process(void *st, float *l, float *r, int n, const float *v)
+{
+    BlurEcho *e = st;
+    /* v: time, feedback, blur, tone, mix */
+    float target = v[0] * e->sr / 1000.f;
+    if (e->t_s < 0) e->t_s = target;
+    float fb = v[1], g = v[2] * 0.72f;
+    float a = onepole_coef(v[3], e->sr), ah = onepole_coef(70.f, e->sr);
+    float maxd = (float)delay_size(&e->dl) - 8.f;
+    float dry, wet;
+    mix_gains(v[4], &dry, &wet);
+    for (int i = 0; i < n; i++) {
+        e->t_s += (target - e->t_s) * e->glide;
+        float d = clampf(e->t_s, 3.f, maxd);
+        float ol = delay_read_cubic(&e->dl, d), orr = delay_read_cubic(&e->dr, d);
+        for (int k = 0; k < BLUR_AP; k++) { ol = allpass_tick(&e->apl[k], ol, g); orr = allpass_tick(&e->apr[k], orr, g); }
+        e->lp_l += a * (ol - e->lp_l);  e->hp_l += ah * (e->lp_l - e->hp_l);
+        e->lp_r += a * (orr - e->lp_r); e->hp_r += ah * (e->lp_r - e->hp_r);
+        float yl = e->lp_l - e->hp_l, yr = e->lp_r - e->hp_r;
+        delay_write(&e->dl, soft_clip(l[i] + fb * yr));   /* a little crossing for width */
+        delay_write(&e->dr, soft_clip(r[i] + fb * yl));
+        l[i] = l[i] * dry + yl * wet;
+        r[i] = r[i] * dry + yr * wet;
+    }
+}
+
+const FxDef FX_BLUR_ECHO = {
+    .key = "blur_echo", .name = "BLUR ECHO", .about = "Echoes that smear and melt into reverb",
+    .category = CAT_DELAY, .nparams = 5,
+    .p = {
+        { "TIME",     80.f, 1500.f, 450.f, CURVE_EXP, UNIT_MS },
+        { "FEEDBACK", 0.f,  0.95f,  0.6f,  CURVE_LIN, UNIT_PCT },
+        { "BLUR",     0.f,  1.f,    0.6f,  CURVE_LIN, UNIT_PCT },
+        { "TONE",     1000.f, 12000.f, 4000.f, CURVE_EXP, UNIT_HZ },
+        { "MIX",      0.f,  1.f,    0.4f,  CURVE_LIN, UNIT_PCT },
+    },
+    .has_tail = 1, .tap_param = 0, .load = 0.3f,
+    .create = blur_create, .destroy = blur_destroy, .process = blur_process, .reset = blur_reset,
+};

@@ -240,3 +240,34 @@ const FxDef FX_SHIMMER = {
     .has_tail = 1, .tap_param = -1, .load = 1.3f,
     .create = shimmer_create, .destroy = shimmer_destroy, .process = shimmer_process, .reset = shimmer_reset,
 };
+
+/* ======================= PLATE ======================= */
+/* The same tank kept small, dense and bright: the smooth shine of a studio plate. */
+
+static void plate_process(void *st, float *l, float *r, int n, const float *v)
+{
+    Hall *h = st;
+    /* v: decay, predelay, tone, mix */
+    rv_setup(&h->c, v[0], 0.22f, v[2], 0.15f, v[1]);
+    float dry, wet;
+    mix_gains(v[3], &dry, &wet);
+    for (int i = 0; i < n; i++) {
+        float ol, orr;
+        rv_tick(&h->c, l[i], r[i], 0.f, &ol, &orr);
+        l[i] = l[i] * dry + ol * wet * 1.2f;
+        r[i] = r[i] * dry + orr * wet * 1.2f;
+    }
+}
+
+const FxDef FX_PLATE = {
+    .key = "plate", .name = "PLATE", .about = "Bright, smooth studio shine",
+    .category = CAT_REVERB, .nparams = 4,
+    .p = {
+        { "DECAY",    0.3f, 20.f, 3.5f, CURVE_EXP, UNIT_SEC },
+        { "PREDELAY", 0.f,  150.f, 10.f, CURVE_LIN, UNIT_MS },
+        { "TONE",     2000.f, 16000.f, 9000.f, CURVE_EXP, UNIT_HZ },
+        { "MIX",      0.f,  1.f,  0.35f, CURVE_LIN, UNIT_PCT },
+    },
+    .has_tail = 1, .tap_param = -1, .load = 1.0f,
+    .create = hall_create, .destroy = hall_destroy, .process = plate_process, .reset = hall_reset,
+};

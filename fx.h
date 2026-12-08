@@ -10,11 +10,11 @@
 
 #define FX_MAXP 6
 
-enum { CAT_REVERB, CAT_DELAY, CAT_MOD, CAT_FILTER, CAT_TEXTURE, CAT_STRANGE, CAT_COUNT };
+enum { CAT_REVERB, CAT_DELAY, CAT_MOD, CAT_FILTER, CAT_TEXTURE, CAT_DYNAMICS, CAT_STRANGE, CAT_COUNT };
 extern const char *CAT_NAMES[CAT_COUNT];
 
 enum { CURVE_LIN, CURVE_EXP };
-enum { UNIT_PCT, UNIT_MS, UNIT_SEC, UNIT_HZ, UNIT_CENTS, UNIT_DB, UNIT_LABEL };
+enum { UNIT_PCT, UNIT_MS, UNIT_SEC, UNIT_HZ, UNIT_CENTS, UNIT_DB, UNIT_INT, UNIT_LABEL };
 
 typedef struct {
     const char *name;     /* shown on screen, upper case, <= 9 chars */

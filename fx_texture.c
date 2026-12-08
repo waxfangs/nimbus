@@ -92,3 +92,151 @@ const FxDef FX_TAPE_AGE = {
     .has_tail = 0, .tap_param = -1, .load = 0.15f,
     .create = age_create, .destroy = age_destroy, .process = age_process, .reset = age_reset,
 };
+
+/* ======================= BITCRUSHER ======================= */
+
+typedef struct {
+    float sr;
+    float ph, hold_l, hold_r;
+    float lp_l, lp_r;
+} Crush;
+
+static void *crush_create(float sr)
+{
+    Crush *c = calloc(1, sizeof(Crush));
+    if (!c) return NULL;
+    c->sr = sr;
+    return c;
+}
+static void crush_destroy(void *st) { free(st); }
+static void crush_reset(void *st) { Crush *c = st; c->hold_l = c->hold_r = c->lp_l = c->lp_r = 0; }
+
+static void crush_process(void *st, float *l, float *r, int n, const float *v)
+{
+    Crush *c = st;
+    /* v: bits, rate, tone, mix */
+    float steps = exp2f(v[0] - 1.f), inv = 1.f / steps;
+    float inc = v[1] / c->sr, a = onepole_coef(v[2], c->sr);
+    float dry, wet;
+    mix_gains(v[3], &dry, &wet);
+    for (int i = 0; i < n; i++) {
+        c->ph += inc;
+        if (c->ph >= 1.f) {
+            c->ph -= floorf(c->ph);
+            c->hold_l = floorf(clampf(l[i], -1.f, 1.f) * steps + 0.5f) * inv;
+            c->hold_r = floorf(clampf(r[i], -1.f, 1.f) * steps + 0.5f) * inv;
+        }
+        c->lp_l += a * (c->hold_l - c->lp_l);
+        c->lp_r += a * (c->hold_r - c->lp_r);
+        l[i] = l[i] * dry + c->lp_l * wet;
+        r[i] = r[i] * dry + c->lp_r * wet;
+    }
+}
+
+const FxDef FX_BITCRUSH = {
+    .key = "bitcrush", .name = "BITCRUSH", .about = "Crunchy, low-fi digital grit",
+    .category = CAT_TEXTURE, .nparams = 4,
+    .p = {
+        { "BITS", 2.f, 16.f, 8.f, CURVE_LIN, UNIT_INT },
+        { "RATE", 500.f, 48000.f, 11000.f, CURVE_EXP, UNIT_HZ },
+        { "TONE", 1000.f, 18000.f, 9000.f, CURVE_EXP, UNIT_HZ },
+        { "MIX",  0.f, 1.f, 0.6f, CURVE_LIN, UNIT_PCT },
+    },
+    .has_tail = 0, .tap_param = -1, .load = 0.03f,
+    .create = crush_create, .destroy = crush_destroy, .process = crush_process, .reset = crush_reset,
+};
+
+/* ======================= VINYL DUST ======================= */
+/* A record playing underneath: crackle, the odd pop, surface noise and a
+ * slow warp, plus the softened top end of an old pressing. */
+
+typedef struct {
+    float sr;
+    Delay dl, dr;
+    Rng rng;
+    float wph;
+    float click_l, click_r;
+    float pop_env, pop_ph, pop_hz;
+    float noise_l, noise_r;
+    float lp_l, lp_r;
+} Vinyl;
+
+static void *vinyl_create(float sr)
+{
+    Vinyl *v = calloc(1, sizeof(Vinyl));
+    if (!v) return NULL;
+    if (!delay_init(&v->dl, (int)(0.02f * sr)) || !delay_init(&v->dr, (int)(0.02f * sr))) {
+        delay_free(&v->dl); delay_free(&v->dr); free(v); return NULL;
+    }
+    v->sr = sr;
+    rng_seed(&v->rng, 0x5EED33);
+    return v;
+}
+static void vinyl_destroy(void *st) { Vinyl *v = st; delay_free(&v->dl); delay_free(&v->dr); free(v); }
+static void vinyl_reset(void *st)
+{
+    Vinyl *v = st;
+    delay_clear(&v->dl); delay_clear(&v->dr);
+    v->lp_l = v->lp_r = v->click_l = v->click_r = v->pop_env = 0;
+}
+
+static void vinyl_process(void *st, float *l, float *r, int n, const float *p)
+{
+    Vinyl *v = st;
+    /* p: crackle, pops, surface, wobble, warmth */
+    float sr = v->sr;
+    float crackle_p = p[0] * p[0] * 0.004f, pop_p = p[1] * p[1] * 0.00004f;
+    float surface = p[2] * p[2] * 0.02f;
+    float wob = p[3] * 0.0016f * sr, base = 0.006f * sr;
+    float a = onepole_coef(18000.f * powf(5000.f / 18000.f, p[4]), sr), an = onepole_coef(3000.f, sr);
+    float drive = 1.f + p[4] * 2.f, comp = 1.f / sqrtf(drive);
+    for (int i = 0; i < n; i++) {
+        delay_write(&v->dl, l[i]);
+        delay_write(&v->dr, r[i]);
+        v->wph += 0.55f / sr;   /* 33 rpm */
+        if (v->wph >= 1.f) v->wph -= 1.f;
+        float d = base + sinf(TAU * v->wph) * wob;
+        float xl = soft_clip(delay_read(&v->dl, d) * drive) * comp;
+        float xr = soft_clip(delay_read(&v->dr, d) * drive) * comp;
+        v->lp_l += a * (xl - v->lp_l);
+        v->lp_r += a * (xr - v->lp_r);
+
+        if (rng_f(&v->rng) < crackle_p) {
+            float amp = (0.02f + 0.1f * rng_f(&v->rng)) * (0.5f + p[0]);
+            float side = rng_f(&v->rng);
+            if (side < 0.6f) v->click_l = amp;
+            if (side > 0.4f) v->click_r = amp;
+        }
+        if (v->pop_env < 0.001f && rng_f(&v->rng) < pop_p) {
+            v->pop_env = 0.15f + 0.2f * p[1];
+            v->pop_hz = 60.f + 70.f * rng_f(&v->rng);
+            v->pop_ph = 0;
+        }
+        float cl = v->click_l * rng_bi(&v->rng), cr = v->click_r * rng_bi(&v->rng);
+        v->click_l *= 0.55f; v->click_r *= 0.55f;
+        float pop = 0;
+        if (v->pop_env > 0.0005f) {
+            v->pop_ph += v->pop_hz / sr;
+            pop = sinf(TAU * v->pop_ph) * v->pop_env;
+            v->pop_env *= 0.9985f;
+        }
+        v->noise_l += an * (rng_bi(&v->rng) - v->noise_l);
+        v->noise_r += an * (rng_bi(&v->rng) - v->noise_r);
+        l[i] = v->lp_l + cl + pop + v->noise_l * surface;
+        r[i] = v->lp_r + cr + pop + v->noise_r * surface;
+    }
+}
+
+const FxDef FX_VINYL = {
+    .key = "vinyl", .name = "VINYL DUST", .about = "An old record: crackle, pops and warp",
+    .category = CAT_TEXTURE, .nparams = 5,
+    .p = {
+        { "CRACKLE", 0.f, 1.f, 0.4f, CURVE_LIN, UNIT_PCT },
+        { "POPS",    0.f, 1.f, 0.25f, CURVE_LIN, UNIT_PCT },
+        { "SURFACE", 0.f, 1.f, 0.2f, CURVE_LIN, UNIT_PCT },
+        { "WOBBLE",  0.f, 1.f, 0.2f, CURVE_LIN, UNIT_PCT },
+        { "WARMTH",  0.f, 1.f, 0.4f, CURVE_LIN, UNIT_PCT },
+    },
+    .has_tail = 0, .tap_param = -1, .load = 0.08f,
+    .create = vinyl_create, .destroy = vinyl_destroy, .process = vinyl_process, .reset = vinyl_reset,
+};

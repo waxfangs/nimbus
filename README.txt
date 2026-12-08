@@ -56,19 +56,31 @@ Select (hold)       show the controls, and what's connected
 Select + Start      quit
 
 THE EFFECTS
-Reverb      HALL       a deep, softly moving space
-            SHIMMER    reverb that climbs into glowing octaves
-Delay       TAPE ECHO  warm repeats on a wobbling tape loop
-            REVERSE    plays what you just played backwards
-Modulation  CHORUS     lush three-voice ensemble
-            TIDE       slow swells drifting across the stereo
-Filter      DRIFT      resonant filter that wanders on its own
-Texture     TAPE AGE   a worn cassette: wobble, warmth and hiss
-Strange     FREEZE     B catches the sound and holds it forever
-            RESONATOR  four tuned strings ring with your sound
+Reverb      HALL        a deep, softly moving space
+            SHIMMER     reverb that climbs into glowing octaves
+            PLATE       bright, smooth studio shine
+Delay       TAPE ECHO   warm repeats on a wobbling tape loop
+            REVERSE     plays what you just played backwards
+            PING-PONG   echoes that bounce left and right
+            BLUR ECHO   echoes that smear and melt into reverb
+Modulation  CHORUS      lush three-voice ensemble
+            TIDE        slow swells drifting across the stereo
+            PHASER      slow, swirling sweeps
+            TREMOLO     pulsing volume, from shimmer to throb
+Filter      DRIFT       resonant filter that wanders on its own
+            VOWEL       makes the synth sing A, E, I, O, U
+Texture     TAPE AGE    a worn cassette: wobble, warmth and hiss
+            BITCRUSH    crunchy, low-fi digital grit
+            VINYL DUST  an old record: crackle, pops and warp
+Dynamics    SWELL       every note fades in like a bowed string
+Strange     FREEZE      X catches the sound and holds it forever
+            RESONATOR   four tuned strings ring with your sound
+            GRAINS      scatters the sound into a swarm of particles
+            RING MOD    metallic, bell-like tones
 
 PATCHES
-30 patch slots; the first 10 come set up. A * after the patch name means
+30 patch slots; the first 16 come set up. New starter patches only ever
+go into empty slots, so your own saved patches are never overwritten. A * after the patch name means
 you've changed something since loading it. Patches live in patches.txt
 (plain text, safe to back up). Nimbus also remembers exactly where you
 left off in state.txt.

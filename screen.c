@@ -27,10 +27,11 @@ static const Col HUES[CAT_COUNT + 1] = {
     { 196, 148, 255 },   /* modulation: violet */
     { 255, 196, 104 },   /* filter: amber */
     { 255, 140, 170 },   /* texture: rose */
+    { 236, 226, 150 },   /* dynamics: pale gold */
     { 170, 246, 136 },   /* strange: phosphor green */
     { 150, 150, 170 },   /* clear */
 };
-static const char *TAB_NAMES[CAT_COUNT] = { "REVERB", "DELAY", "MOD", "FILTER", "TEXTURE", "STRANGE" };
+static const char *TAB_NAMES[CAT_COUNT] = { "REVERB", "DELAY", "MOD", "FILTER", "TEXTURE", "DYNAMICS", "STRANGE" };
 
 Col screen_hue(int c) { return HUES[c >= 0 && c <= CAT_COUNT ? c : CAT_COUNT]; }
 

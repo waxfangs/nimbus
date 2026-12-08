@@ -4,7 +4,7 @@
 #include <math.h>
 #include "fx.h"
 
-const char *CAT_NAMES[CAT_COUNT] = { "REVERB", "DELAY", "MODULATION", "FILTER", "TEXTURE", "STRANGE" };
+const char *CAT_NAMES[CAT_COUNT] = { "REVERB", "DELAY", "MODULATION", "FILTER", "TEXTURE", "DYNAMICS", "STRANGE" };
 
 extern const FxDef FX_HALL, FX_SHIMMER;
 extern const FxDef FX_TAPE_ECHO, FX_REVERSE;
@@ -12,15 +12,19 @@ extern const FxDef FX_CHORUS, FX_TIDE;
 extern const FxDef FX_DRIFT;
 extern const FxDef FX_TAPE_AGE;
 extern const FxDef FX_FREEZE, FX_RESONATOR;
+/* batch 1 */
+extern const FxDef FX_PLATE, FX_PING_PONG, FX_BLUR_ECHO, FX_PHASER, FX_TREMOLO, FX_VOWEL,
+                   FX_BITCRUSH, FX_VINYL, FX_SWELL, FX_GRAIN_CLOUD, FX_RING_MOD;
 
 /* Order here is the order in the effect picker (grouped by category on screen). */
 static const FxDef *ALL[] = {
-    &FX_HALL, &FX_SHIMMER,
-    &FX_TAPE_ECHO, &FX_REVERSE,
-    &FX_CHORUS, &FX_TIDE,
-    &FX_DRIFT,
-    &FX_TAPE_AGE,
-    &FX_FREEZE, &FX_RESONATOR,
+    &FX_HALL, &FX_SHIMMER, &FX_PLATE,
+    &FX_TAPE_ECHO, &FX_REVERSE, &FX_PING_PONG, &FX_BLUR_ECHO,
+    &FX_CHORUS, &FX_TIDE, &FX_PHASER, &FX_TREMOLO,
+    &FX_DRIFT, &FX_VOWEL,
+    &FX_TAPE_AGE, &FX_BITCRUSH, &FX_VINYL,
+    &FX_SWELL,
+    &FX_FREEZE, &FX_RESONATOR, &FX_GRAIN_CLOUD, &FX_RING_MOD,
 };
 #define NFX (int)(sizeof(ALL) / sizeof(ALL[0]))
 
@@ -96,6 +100,7 @@ void fx_param_format(const ParamDef *p, float k, char *out, int n)
         break;
     case UNIT_CENTS: snprintf(out, n, "%d CENTS", (int)lrintf(v)); break;
     case UNIT_DB:    snprintf(out, n, "%+.1f DB", v); break;
+    case UNIT_INT:   snprintf(out, n, "%d", (int)lrintf(v)); break;
     case UNIT_LABEL: {
         int i = (int)v;
         snprintf(out, n, "%s", (i >= 0 && i < p->nlabels) ? p->labels[i] : "?");
