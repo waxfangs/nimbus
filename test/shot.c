@@ -87,9 +87,7 @@ int main(void)
     u.help = 0; u.mode = M_PICKER; u.pick_cat = CAT_STRANGE; u.pick_item = 9;
     screen_draw(fb, &u); save("14-picker-scroll", fb);
     u.mode = M_CHAIN; u.sel_slot = 1;
-    static const double PH[5] = { 0.02, 0.3, 0.55, 0.68, 0.85 };
-    static const char *PN[5] = { "15-dawn", "16-day", "17-golden", "18-dusk", "19-night" };
-    for (int k = 0; k < 5; k++) { u.t = PH[k] * 1200.0; screen_draw(fb, &u); save(PN[k], fb); }
+
     static const char *LONG[NSLOTS] = { "sub_octave", "pitch_echo", "vinyl", "compressor", "ping_pong", "resonator" };
     for (int i = 0; i < NSLOTS; i++) engine_set_fx(i, fx_find(LONG[i]));
     u.t = 12.3; u.sel_slot = 2;

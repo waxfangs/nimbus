@@ -173,8 +173,8 @@ static Jacks fx_module(int x, int y, int w, int h, const FxDef *d, const float *
     screw((float)x + 7, (float)y - 6);
     screw((float)(x + w - 8), (float)(y + h + 6));
     float cx = (float)x + (float)w / 2.f;
-    dr_text_c((int)cx, y + 6, d->name, 1, st->ink, 1.f);
-    dr_blend((int)cx - 8, y + 17, 16, 2, st->accent, 0.9f);
+    dr_blend(x + 1, y, w - 2, 3, st->accent, 0.9f);
+    dr_text_c((int)cx, y + 8, d->name, 1, st->ink, 1.f);
     /* the main knob and two small ones */
     knob(cx, (float)y + 46, 15.f, k[0], st->cap, st->ink, 0, d->category != CAT_FILTER);
     dr_text_c((int)cx, y + 67, d->p[0].name, 1, st->ink, 0.8f);
@@ -231,7 +231,7 @@ static void blank_module(int x, int y, int w, int h, int sel, int label)
     }
 }
 /* IN and OUT: a level knob and a column of meter lights */
-static Jacks util_module(int x, int y, int w, int h, const char *title, float knob_v, float lvl, float clip_t)
+static Jacks util_module(int x, int y, int w, int h, const char *title, const char *knob_name, float knob_v, float lvl, float clip_t)
 {
     const Style *st = &RS[UTIL];
     Jacks j;
@@ -239,10 +239,10 @@ static Jacks util_module(int x, int y, int w, int h, const char *title, float kn
     screw((float)x + 7, (float)y - 6);
     screw((float)(x + w - 8), (float)(y + h + 6));
     float cx = (float)x + (float)w / 2.f;
-    dr_text_c((int)cx, y + 6, title, 1, st->ink, 1.f);
-    dr_blend((int)cx - 8, y + 17, 16, 2, st->accent, 0.9f);
+    dr_blend(x + 1, y, w - 2, 3, st->accent, 0.9f);
+    dr_text_c((int)cx, y + 8, title, 1, st->ink, 1.f);
     knob(cx, (float)y + 38, 9, knob_v, st->cap, st->ink, 0, 1);
-    dr_text_c((int)cx, y + 52, "LVL", 1, st->ink, 0.6f);
+    dr_text_c((int)cx, y + 52, knob_name, 1, st->ink, 0.6f);
     float db = lvl > 1e-5f ? 20.f * log10f(lvl) : -100.f;
     float f = fminf(1.f, fmaxf(0.f, (db + 48.f) / 48.f));
     for (int k = 0; k < 10; k++) {   /* top light red, then amber, then green */
@@ -285,7 +285,7 @@ static void rack_row(const UiState *u)
     Jacks nodes[NSLOTS + 2];
     int nn = 0;
     float trim_k = (u->trim_db + 24.f) / 48.f, lvl_k = (u->level_db + 30.f) / 36.f;
-    nodes[nn++] = util_module(X0, MOD_Y, IN_W, MOD_H, "IN", trim_k, show_in, clip_in_t);
+    nodes[nn++] = util_module(X0, MOD_Y, IN_W, MOD_H, "IN", "TRIM", trim_k, show_in, clip_in_t);
     int lifted = u->mode == M_MOVE ? u->sel_slot : -1;
     for (int i = 0; i < NSLOTS; i++) {
         int x = slot_x(i), sel = focus && i == u->sel_slot;
@@ -297,7 +297,7 @@ static void rack_row(const UiState *u)
         nodes[nn++] = fx_module(x, MOD_Y, SLOT_W, MOD_H, d, k, engine_on(i), engine_ringing(i), engine_action_active(i),
                                 fminf(1.f, sqrtf(show_slot[i]) * 1.5f) * mute, sel, u->t);
     }
-    nodes[nn++] = util_module(X0 + IN_W + NSLOTS * SLOT_W, MOD_Y, IN_W, MOD_H, u->line_out ? "LINE" : "OUT", lvl_k, show_out, clip_out_t);
+    nodes[nn++] = util_module(X0 + IN_W + NSLOTS * SLOT_W, MOD_Y, IN_W, MOD_H, u->line_out ? "LINE" : "OUT", "LEVEL", lvl_k, show_out, clip_out_t);
     for (int c = 0; c + 1 < nn; c++) {
         float dx = nodes[c + 1].in_x - nodes[c].out_x;
         cable(nodes[c].out_x, nodes[c].out_y, nodes[c + 1].in_x, nodes[c + 1].in_y, CABLE[c % 8], 9.f + 5.f * (float)(c % 3) + dx * 0.04f);
@@ -385,8 +385,8 @@ static void big_module(int x, int y, int w, int h, const Style *st, const char *
     faceplate(x, y, w, h, st);
     screw((float)x + 8, (float)y + 8); screw((float)(x + w - 9), (float)y + 8);
     screw((float)x + 8, (float)(y + h - 9)); screw((float)(x + w - 9), (float)(y + h - 9));
-    dr_text_c(x + w / 2, y + 8, title, scale, st->ink, 1.f);
-    dr_blend(x + w / 2 - 14, y + 10 + 8 * scale, 28, 2, st->accent, 1.f);
+    dr_blend(x + 1, y, w - 2, 4, st->accent, 0.9f);
+    dr_text_c(x + w / 2, y + 9, title, scale, st->ink, 1.f);
 }
 
 /* ---------- adjusting an effect ---------- */
@@ -595,7 +595,7 @@ static void guide(const UiState *u)
 {
     dim_case(0.7f);
     const Style *st = &RS[UTIL];
-    int w = 488, h = 336, x = SCR_W / 2 - w / 2, y = 22;
+    int w = 488, h = 330, x = SCR_W / 2 - w / 2, y = 34;
     big_module(x, y, w, h, st, "QUICK GUIDE", 1);
     static const char *L[][2] = {
         { G_LEFT " " G_RIGHT, "CHOOSE A SLOT" },
