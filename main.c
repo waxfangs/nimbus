@@ -26,7 +26,7 @@ static int held[B_COUNT];
 static int nintendo_labels = 1;
 static int raw_btn[B_COUNT];
 static int raw_l2_axis = 2, raw_r2_axis = 5;
-static AudioConfig acfg = { 48000, 256, "auto", "auto" };
+static AudioConfig acfg = { 48000, 512, "auto", "auto" };
 static char audio_driver[32] = "auto";
 
 static Uint64 perf0;
