@@ -531,7 +531,7 @@ static void comb_process(void *st, float *l, float *r, int n, const float *v)
 }
 
 const FxDef FX_COMB = {
-    .key = "comb", .name = "COMB", .about = "Rings at a pitch, like a string or metal tube",
+    .key = "comb", .name = "COMB", .about = "Rings at a pitch like a string or metal tube",
     .category = CAT_FILTER, .nparams = 5,
     .p = {
         { "NOTE",     40.f, 1200.f, 110.f, CURVE_EXP, UNIT_HZ },

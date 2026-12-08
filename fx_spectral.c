@@ -263,8 +263,10 @@ static inline float sp_tilt(int k, float sr, float tone_hz)
 typedef struct {
     float sr;
     float *bl, *br;
-    long long written;
+    long long written, valid_from;   /* samples before valid_from read as silence */
     double rp;                 /* read position, in samples written */
+    float fade;
+    int fading, hold;
     float ola[2][SP_N], ready[2][SP_HOP];
     float re[SP_N], im[SP_N];
     float lr[SP_BINS], rr[SP_BINS];
@@ -282,15 +284,19 @@ static void *st_create(float sr)
     if (!s->bl || !s->br) { free(s->bl); free(s->br); free(s); return NULL; }
     s->sr = sr;
     rng_seed(&s->rng, 0x57E7);
+    s->fade = 1.f;
     return s;
 }
+static void st_bypass(void *st) { Stretch *s = st; s->fading = 1; s->hold = (int)(0.1f * s->sr); }   /* drift away over a few seconds */
 static void st_destroy(void *st) { Stretch *s = st; free(s->bl); free(s->br); free(s); }
 static void st_reset(void *st)
 {
     Stretch *s = st;
-    memset(s->bl, 0, sizeof(float) * ST_SIZE); memset(s->br, 0, sizeof(float) * ST_SIZE);
     memset(s->ola, 0, sizeof(s->ola)); memset(s->ready, 0, sizeof(s->ready));
-    s->written = 0; s->rp = 0; s->cnt = 0;
+    s->valid_from = s->written;   /* forget the old sound without wiping 8 MB on the audio thread */
+    s->rp = (double)s->written;
+    s->cnt = 0;
+    s->fade = 1.f; s->fading = 0;
 }
 
 static void st_frame(Stretch *s, float stretch, float tone)
@@ -301,8 +307,9 @@ static void st_frame(Stretch *s, float stretch, float tone)
     long long start = (long long)s->rp;
     for (int i = 0; i < SP_N; i++) {
         int j = (int)((start + i) & (ST_SIZE - 1));
-        s->re[i] = s->bl[j] * hann2[i];
-        s->im[i] = s->br[j] * hann2[i];
+        int ok = start + i >= s->valid_from;
+        s->re[i] = ok ? s->bl[j] * hann2[i] : 0.f;
+        s->im[i] = ok ? s->br[j] * hann2[i] : 0.f;
     }
     fft2(s->re, s->im);
     float *lr = s->lr, *rr = s->rr;
@@ -325,22 +332,25 @@ static void st_process(void *st, float *l, float *r, int n, const float *v)
 {
     Stretch *s = st;
     /* v: stretch, tone hz, mix */
-    float dry, wet;
+    float dry, wet, fstep = 1.f / (4.f * s->sr);
     mix_gains(v[2], &dry, &wet);
     for (int i = 0; i < n; i++) {
+        if (s->hold > 0) s->hold--;
+        else if (fabsf(l[i]) > 1e-4f || fabsf(r[i]) > 1e-4f) s->fading = 0;   /* switched back on */
+        s->fade = clampf(s->fade + (s->fading ? -fstep : fstep), 0.f, 1.f);
         int j = (int)(s->written & (ST_SIZE - 1));
         s->bl[j] = l[i];
         s->br[j] = r[i];
         s->written++;
         float ol = s->ready[0][s->cnt], orr = s->ready[1][s->cnt];
         if (++s->cnt == SP_HOP) { s->cnt = 0; st_frame(s, v[0], v[1]); }
-        l[i] = l[i] * dry + ol * wet;
-        r[i] = r[i] * dry + orr * wet;
+        l[i] = l[i] * dry + ol * wet * s->fade;
+        r[i] = r[i] * dry + orr * wet * s->fade;
     }
 }
 
 const FxDef FX_STRETCH = {
-    .key = "stretch", .name = "STRETCH", .about = "Slows your playing into a vast, endless smear",
+    .key = "stretch", .name = "STRETCH", .about = "Slows your playing into a vast smear",
     .category = CAT_STRANGE, .nparams = 3,
     .p = {
         { "STRETCH", 2.f, 50.f, 8.f, CURVE_EXP, UNIT_TIMES },
@@ -348,7 +358,7 @@ const FxDef FX_STRETCH = {
         { "MIX",     0.f, 1.f, 0.5f, CURVE_LIN, UNIT_PCT },
     },
     .has_tail = 1, .tap_param = -1, .load = 0.6f,
-    .create = st_create, .destroy = st_destroy, .process = st_process, .reset = st_reset,
+    .create = st_create, .destroy = st_destroy, .process = st_process, .reset = st_reset, .bypass = st_bypass,
 };
 
 /* ======================= PRISM ======================= */
@@ -362,7 +372,7 @@ typedef struct {
     float re[SP_N], im[SP_N];
     float prev[2][SP_BINS], sph[2][SP_BINS], smag[2][SP_BINS];
     float omag[SP_BINS], ofreq[SP_BINS];
-    float y[2][SP_BINS][2];
+    float y[2][SP_BINS][2], bin[2][SP_BINS][2];
     int cnt;
 } Prism;
 
@@ -390,19 +400,19 @@ static void pr_frame(Prism *p, float semis, float warp, float keep, float tone)
     float ratio = exp2f(semis / 12.f), adv = TAU * SP_HOP / SP_N;
     float ref = 1000.f * SP_N / p->sr;   /* WARP pivots around 1 kHz */
     float (*y)[SP_BINS][2] = p->y;
+    float (*bin)[SP_BINS][2] = p->bin;
+    for (int k = 1; k < SP_BINS - 1; k++) sp_split(p->re, p->im, k, &bin[0][k][0], &bin[0][k][1], &bin[1][k][0], &bin[1][k][1]);
     for (int c = 0; c < 2; c++) {
         memset(p->omag, 0, sizeof(p->omag));
         memset(p->ofreq, 0, sizeof(p->ofreq));
         for (int k = 1; k < SP_BINS - 1; k++) {
-            float a, b, cc, d, re, im;
-            sp_split(p->re, p->im, k, &a, &b, &cc, &d);
-            re = c ? cc : a; im = c ? d : b;
+            float re = bin[c][k][0], im = bin[c][k][1];
             float mag = sqrtf(re * re + im * im), ph = atan2f(im, re);
             float dp = ph - p->prev[c][k] - adv * (float)k;
             p->prev[c][k] = ph;
             dp -= TAU * floorf(dp / TAU + 0.5f);
             float tf = (float)k + dp / adv;                         /* the bin's true frequency */
-            float nf = tf * ratio * powf(fmaxf(tf, 0.5f) / ref, warp);
+            float nf = tf * ratio * (warp != 0.f ? powf(fmaxf(tf, 0.5f) / ref, warp) : 1.f);
             int t = (int)(nf + 0.5f);
             if (t < 1 || t >= SP_BINS - 1) continue;
             if (mag > p->omag[t]) p->ofreq[t] = nf;
@@ -435,7 +445,7 @@ static void pr_process(void *st, float *l, float *r, int n, const float *v)
         p->in[0][SP_N - SP_HOP + p->cnt] = l[i];
         p->in[1][SP_N - SP_HOP + p->cnt] = r[i];
         float ol = p->ready[0][p->cnt], orr = p->ready[1][p->cnt];
-        if (++p->cnt == SP_HOP) { p->cnt = 0; pr_frame(p, v[0], v[1] * 0.5f, keep, v[3]); }
+        if (++p->cnt == SP_HOP) { p->cnt = 0; pr_frame(p, roundf(v[0]), v[1] * 0.5f, keep, v[3]);   /* whole semitones */ }
         l[i] = l[i] * dry + ol * wet;
         r[i] = r[i] * dry + orr * wet;
     }

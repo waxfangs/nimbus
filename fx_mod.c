@@ -678,7 +678,7 @@ static void fs_process(void *st, float *l, float *r, int n, const float *v)
 }
 
 const FxDef FX_FREQ_SHIFT = {
-    .key = "freq_shift", .name = "FREQ SHIFT", .about = "Shifts every frequency: bells, ghosts, spirals",
+    .key = "freq_shift", .name = "FREQ SHIFT", .about = "Bends harmony into bells, ghosts and spirals",
     .category = CAT_MOD, .nparams = 4,
     .p = {
         { "SHIFT",    0.1f, 500.f, 4.f, CURVE_EXP, UNIT_HZ },

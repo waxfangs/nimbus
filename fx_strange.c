@@ -697,6 +697,7 @@ typedef struct {
     int16_t *buf;            /* interleaved stereo */
     int size, w, filled;
     float next;              /* seconds until the next memory */
+    int resting, hold;       /* switched off: no new memories */
     MemVoice vc[2];
     float lpl, lpr;
     Rng rng;
@@ -718,12 +719,12 @@ static void mem_destroy(void *st) { Memory *m = st; free(m->buf); free(m); }
 static void mem_reset(void *st)
 {
     Memory *m = st;
-    memset(m->buf, 0, sizeof(int16_t) * (size_t)m->size * 2);
-    m->w = m->filled = 0;
+    m->filled = 0;   /* old sound is never read again, so the buffer needn't be wiped */
     m->vc[0].on = m->vc[1].on = 0;
     m->lpl = m->lpr = 0;
+    m->resting = 0;
 }
-static void mem_bypass(void *st) { Memory *m = st; m->vc[0].on = m->vc[1].on = 0; }
+static void mem_bypass(void *st) { Memory *m = st; m->resting = 1; m->hold = (int)(0.1f * m->sr); }   /* let memories finish, start no new ones */
 
 static inline float mem_read(const Memory *m, float pos, int ch)
 {
@@ -761,7 +762,9 @@ static void mem_process(void *st, float *l, float *r, int n, const float *v)
     float dry, wet;
     mix_gains(v[5], &dry, &wet);
     m->next -= (float)n / m->sr;
-    if (m->next <= 0) { mem_start(m, v); m->next = 60.f / v[0] * (0.4f + 1.2f * rng_f(&m->rng)); }
+    if (m->hold > 0) m->hold -= n;
+    else for (int i = 0; i < n; i++) if (fabsf(l[i]) > 1e-4f || fabsf(r[i]) > 1e-4f) { m->resting = 0; break; }
+    if (m->next <= 0) { if (!m->resting) mem_start(m, v); m->next = 60.f / v[0] * (0.4f + 1.2f * rng_f(&m->rng)); }
     for (int i = 0; i < n; i++) {
         m->buf[m->w * 2] = (int16_t)(clampf(l[i], -1.f, 1.f) * 32767.f);
         m->buf[m->w * 2 + 1] = (int16_t)(clampf(r[i], -1.f, 1.f) * 32767.f);
@@ -891,7 +894,7 @@ typedef struct {
     int cand, note;            /* candidate and current drone note (MIDI), -1 = none */
     float cand_t;
     float amp, fade;
-    int fading;
+    int fading, hold;
     float freq;                /* gliding root frequency */
     float ph[3][3];
     float lpl, lpr, lp2l, lp2r;
@@ -935,7 +938,7 @@ static void db_reset(void *st)
     b->cand = b->note = -1;
     b->fade = 1.f;
 }
-static void db_bypass(void *st) { ((DroneBed *)st)->fading = 1; }
+static void db_bypass(void *st) { DroneBed *b = st; b->fading = 1; b->hold = (int)(0.1f * b->sr); }
 
 /* YIN pitch detection on the downsampled ring; returns Hz or 0 */
 static float db_detect(DroneBed *b)
@@ -981,7 +984,8 @@ static void db_process(void *st, float *l, float *r, int n, const float *v)
     for (int i = 0; i < n; i++) {
         float x = 0.5f * (l[i] + r[i]), ax = fmaxf(fabsf(l[i]), fabsf(r[i]));
         b->env += (ax - b->env) * (ax > b->env ? ea : er);
-        if (ax > 1e-4f) b->fading = 0;
+        if (b->hold > 0) b->hold--;
+        else if (ax > 1e-4f) b->fading = 0;   /* switched back on */
         b->fade = clampf(b->fade + (b->fading ? -fstep : fstep), 0.f, 1.f);
         b->acc += x;
         if (++b->acc_n == DB_DS) {

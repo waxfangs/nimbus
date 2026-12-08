@@ -608,7 +608,7 @@ static void *ghost_create(float sr)
 {
     Ghost *h = calloc(1, sizeof(Ghost));
     if (!h) return NULL;
-    int ok = rv_init(&h->c, sr) && delay_init(&h->bl, (int)(6.2f * sr)) && delay_init(&h->br, (int)(6.2f * sr));
+    int ok = rv_init(&h->c, sr) && delay_init(&h->bl, (int)(5.2f * sr)) && delay_init(&h->br, (int)(5.2f * sr));
     if (!ok) { rv_free(&h->c); delay_free(&h->bl); delay_free(&h->br); free(h); return NULL; }
     h->T[0] = h->T[1] = 1.5f * sr;
     h->p[1] = h->T[1] * 0.5f;
@@ -650,7 +650,7 @@ const FxDef FX_GHOST = {
     .key = "ghost", .name = "GHOST", .about = "Reverse reverb that swells up into each note",
     .category = CAT_REVERB, .nparams = 4,
     .p = {
-        { "LENGTH", 300.f, 3000.f, 1500.f, CURVE_EXP, UNIT_MS },
+        { "LENGTH", 300.f, 2500.f, 1500.f, CURVE_EXP, UNIT_MS },
         { "DECAY",  0.5f, 20.f, 4.f, CURVE_EXP, UNIT_SEC },
         { "TONE",   1000.f, 14000.f, 5000.f, CURVE_EXP, UNIT_HZ },
         { "MIX",    0.f, 1.f, 0.45f, CURVE_LIN, UNIT_PCT },

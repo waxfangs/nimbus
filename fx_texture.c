@@ -411,7 +411,7 @@ static void fuzz_process(void *st, float *l, float *r, int n, const float *v)
 }
 
 const FxDef FX_FUZZ = {
-    .key = "fuzz", .name = "FUZZ", .about = "Thick, woolly fuzz that stays at a steady level",
+    .key = "fuzz", .name = "FUZZ", .about = "Thick, woolly fuzz at a steady level",
     .category = CAT_TEXTURE, .nparams = 4,
     .p = {
         { "FUZZ", 0.f, 1.f, 0.5f, CURVE_LIN, UNIT_PCT },
@@ -434,7 +434,7 @@ typedef struct {
     Svf wind[2];
     Wander wc, wa;
     float env, fade;
-    int fading, cnt;
+    int fading, hold, cnt;
     Rng rng;
 } Ocean;
 
@@ -453,7 +453,7 @@ static void *ocean_create(float sr)
 }
 static void ocean_destroy(void *st) { free(st); }
 static void ocean_reset(void *st) { Ocean *o = st; o->fade = 1.f; o->fading = 0; o->env = 0; }
-static void ocean_bypass(void *st) { ((Ocean *)st)->fading = 1; }   /* fades away instead of cutting */
+static void ocean_bypass(void *st) { Ocean *o = st; o->fading = 1; o->hold = (int)(0.1f * o->sr); }   /* fades away instead of cutting */
 
 static void ocean_process(void *st, float *l, float *r, int n, const float *v)
 {
@@ -464,7 +464,8 @@ static void ocean_process(void *st, float *l, float *r, int n, const float *v)
     float fstep = 1.f / (2.f * o->sr);
     for (int i = 0; i < n; i++) {
         float x = fmaxf(fabsf(l[i]), fabsf(r[i]));
-        if (x > 1e-4f) o->fading = 0;
+        if (o->hold > 0) o->hold--;
+        else if (x > 1e-4f) o->fading = 0;   /* switched back on */
         o->fade = clampf(o->fade + (o->fading ? -fstep : fstep), 0.f, 1.f);
         o->env += (x - o->env) * (x > o->env ? ea : er);
         float follow = 1.f - v[4] * (1.f - clampf(o->env * 10.f, 0.f, 1.f));
