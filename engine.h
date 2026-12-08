@@ -49,6 +49,7 @@ int   engine_ringing(int slot);                    /* switched off but its tail 
 /* levels */
 void  engine_set_trim(float db);       /* input, -24..+24 */
 void  engine_set_level(float db);      /* output, -30..+6 */
+void  engine_set_patch_level(float db); /* the loaded patch's own level */
 void  engine_set_mute(int mute);
 void  engine_duck(int down);           /* quick fade to silence and back, for device changes */
 int   engine_muted(void);

@@ -99,11 +99,17 @@ Strange     FREEZE      X catches the sound and holds it forever
             CHOIR       turns the synth into ghostly voices
 
 PATCHES
-30 patch slots; the first 29 come set up. New starter patches only ever
-go into empty slots, so your own saved patches are never overwritten. A * after the patch name means
-you've changed something since loading it. Patches live in patches.txt
-(plain text, safe to back up). Nimbus also remembers exactly where you
-left off in state.txt.
+100 patch slots. Slots 1-30 are ready-made presets, each a full chain of
+three or four effects, all levelled to the same loudness so switching
+doesn't jump in volume. Slots 31-100 are yours. A * after the patch name
+means you've changed something since loading it.
+
+If you had saved your own patches into slots 1-30 in an earlier version,
+they were moved up to 31 and beyond (Nimbus tells you where when it starts)
+and the presets took their place. Nothing of yours is deleted.
+
+Patches live in patches.txt (plain text, safe to back up). Nimbus also
+remembers exactly where you left off in state.txt.
 
 SETTINGS
 controls.cfg: buffer size (lower = less delay), audio devices, buttons.

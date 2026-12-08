@@ -3,9 +3,11 @@
 #include <string.h>
 #include <math.h>
 #include "patch.h"
+#include "dsp.h"
 
 static Patch patches[NPATCHES];
 static char file_path[256] = "patches.txt";
+static int file_version;   /* which preset set the file was written with */
 
 const Patch *patch_get(int i) { return i >= 0 && i < NPATCHES ? &patches[i] : NULL; }
 
@@ -55,10 +57,12 @@ static void save_file(void)
     FILE *f = fopen(tmp, "w");
     if (!f) return;
     fprintf(f, "# Nimbus patches. slotN = effect on/off, then each setting as a knob position 0..1\n");
+    fprintf(f, "version %d\n", file_version);
     for (int i = 0; i < NPATCHES; i++) {
         const Patch *p = &patches[i];
         if (!p->used) continue;
         fprintf(f, "\n[%d] %s\n", i + 1, p->name);
+        if (p->level_db != 0.f) fprintf(f, "level %.1f\n", p->level_db);
         for (int s = 0; s < NSLOTS; s++) patch_write_slot(f, s, &p->slot[s]);
     }
     fflush(f);
@@ -86,6 +90,9 @@ static int load_file(void)
             any = 1;
             continue;
         }
+        if (!cur && sscanf(line, "version %d", &n) == 1) { file_version = n; continue; }
+        float lv;
+        if (cur && sscanf(line, "level %f", &lv) == 1) { cur->level_db = clampf(lv, -24.f, 12.f); continue; }
         int idx;
         SlotSpec s;
         if (cur && patch_parse_slot(line, &idx, &s)) cur->slot[idx] = s;
@@ -94,7 +101,9 @@ static int load_file(void)
     return any;
 }
 
-/* ---------- factory patches ---------- */
+/* ---------- factory patches ----------
+ * Two sets live here: the presets from before version 2 (only used to
+ * recognise untouched old presets when upgrading) and the current 30. */
 
 /* set a slot from real-world values (as shown on screen), NAN = default */
 static void fx(Patch *p, int i, const char *key, int on, float a, float b, float c, float d, float e, float g)
@@ -108,9 +117,11 @@ static void fx(Patch *p, int i, const char *key, int on, float a, float b, float
         s->knob[k] = isnan(v[k]) ? fx_param_default_knob(&s->def->p[k]) : fx_param_knob(&s->def->p[k], v[k]);
 }
 
+static Patch *target = patches;   /* where named()/fresh() build presets */
+
 static Patch *named(int i, const char *name)
 {
-    Patch *p = &patches[i];
+    Patch *p = &target[i];
     memset(p, 0, sizeof(*p));
     p->used = 1;
     snprintf(p->name, PATCH_NAME, "%s", name);
@@ -118,7 +129,7 @@ static Patch *named(int i, const char *name)
 }
 
 #define D NAN
-static void factory(void)
+static void legacy_factory(void)
 {
     Patch *p;
     /* HALL: decay size predelay tone wander mix      SHIMMER: decay shimmer interval tone mix
@@ -172,20 +183,12 @@ static void factory(void)
     fx(p, 1, "shimmer", 1, 25, 0.3f, 3, 5000, 0.35f, D);
 }
 
-/* Patches added with later effects. They only go into empty patch slots, so
- * nothing you've saved is ever overwritten. Returns how many were added. */
-static int added;
-static Patch *fresh(int i, const char *name)
-{
-    if (patches[i].used) return NULL;
-    added++;
-    return named(i, name);
-}
+/* Presets added with later effects (before version 2). */
+static Patch *fresh(int i, const char *name) { return named(i, name); }
 #define FX(...) do { if (p) fx(p, __VA_ARGS__); } while (0)
-static int factory_more(void)
+static void legacy_more(void)
 {
     Patch *p;
-    added = 0;
     /* PLATE: decay predelay tone mix         PING-PONG: time fb tone width mix
      * BLUR ECHO: time fb blur tone mix        PHASER: rate depth fb stages mix
      * TREMOLO: rate depth shape stereo        VOWEL: vowel drift speed reso mix
@@ -295,22 +298,290 @@ static int factory_more(void)
     FX(0, "harmony", 1, 6, 7, 8, 0.3f, D, D);
     FX(1, "cut", 1, 120, 9000, 0, D, D, D);
     FX(2, "bloom", 1, 14, 2, 5000, 0.32f, D, D);
-    return added;
 }
 #undef FX
 #undef D
+
+/* ---------- the 30 presets (version 2) ----------
+ * Each is a full chain in a sensible order: dynamics and texture first, then
+ * filters and modulation, then delays, with the reverb last.
+ *
+ * HALL: decay size predelay tone wander mix    SHIMMER: decay shimmer interval tone mix
+ * PLATE: decay predelay tone mix               BLOOM: decay bloom tone mix
+ * SPRING: decay drip tone mix                  INFINITE: decay size tone mix
+ * TAPE ECHO: time fb wow tone mix              REVERSE: time fb tone mix
+ * PING-PONG: time fb tone width mix            BLUR ECHO: time fb blur tone mix
+ * MULTI-TAP: time pattern fb tone mix          PITCH ECHO: time interval fb tone mix
+ * CHORUS: rate depth spread mix                TIDE: period depth shape pan
+ * PHASER: rate depth fb stages mix             TREMOLO: rate depth shape stereo
+ * FLANGER: rate depth fb mix                   VIBRATO: rate depth shape stereo
+ * ROTARY: speed ramp depth mix                 DRIFT: type cutoff reso drift speed
+ * VOWEL: vowel drift speed reso mix            ENVELOPE: type sense range response reso
+ * TILT EQ: tilt pivot level                    CUT: low high slope
+ * TAPE AGE: wow flutter drive age hiss         BITCRUSH: bits rate tone mix
+ * VINYL: crackle pops surface wobble warmth    RADIO: tuning drift static warp mix
+ * WARMTH: drive bias tone level                SWELL: attack sense depth
+ * COMPRESSOR: thresh ratio attack release makeup mix
+ * FREEZE: grain drift level dry fade           RESONATOR: note octave chord decay tone mix
+ * GRAINS: size density spread pitch mix        RING MOD: freq drift spread mix
+ * BLUR: blur smear tone mix                    DOPPLER: period close path mix
+ * STUTTER: slice chance repeats mode mix       HARMONY: voice a, voice b, detune, mix
+ * SUB OCTAVE: sub1 sub2 tone dry               CHOIR: vowel voices breath move mix */
+#define D NAN
+#define FX(...) fx(p, __VA_ARGS__)
+static void presets(void)
+{
+    Patch *p;
+    p = named(0, "FIRST LIGHT");
+    p->level_db = -2.0f;
+    FX(0, "swell", 1, 0.8f, 0.5f, 0.6f, D, D, D);
+    FX(1, "chorus", 1, 0.3f, 0.45f, 0.8f, 0.4f, D, D);
+    FX(2, "tape_echo", 1, 520, 0.45f, 0.3f, 4000, 0.3f, D);
+    FX(3, "hall", 1, 8, 0.75f, 40, 5000, 0.4f, 0.4f);
+
+    p = named(1, "GLASS CATHEDRAL");
+    p->level_db = 1.5f;
+    FX(0, "tide", 1, 12, 0.3f, 1, 0.3f, D, D);
+    FX(1, "chorus", 1, 0.2f, 0.35f, 0.9f, 0.3f, D, D);
+    FX(2, "shimmer", 1, 18, 0.6f, 0, 7000, 0.5f, D);
+
+    p = named(2, "WORN CASSETTE");
+    p->level_db = -3.5f;
+    FX(0, "tape_age", 1, 0.5f, 0.35f, 0.35f, 0.55f, 0.2f, D);
+    FX(1, "chorus", 1, 0.2f, 0.4f, 0.7f, 0.35f, D, D);
+    FX(2, "tape_echo", 1, 380, 0.35f, 0.5f, 3000, 0.25f, D);
+    FX(3, "plate", 1, 3, 10, 6000, 0.3f, D, D);
+
+    p = named(3, "BACKWARDS DREAM");
+    p->level_db = -1.0f;
+    FX(0, "swell", 1, 1.2f, 0.5f, 1.f, D, D, D);
+    FX(1, "reverse", 1, 900, 0.45f, 5000, 0.5f, D, D);
+    FX(2, "hall", 1, 12, 0.85f, 60, 5500, 0.5f, 0.45f);
+
+    p = named(4, "ENDLESS");   /* X on Freeze catches the sound */
+    p->level_db = 1.5f;
+    FX(0, "freeze", 1, 420, 10, 1.f, 1.f, 3.f, D);
+    FX(1, "chorus", 1, 0.15f, 0.3f, 1.f, 0.3f, D, D);
+    FX(2, "shimmer", 1, 15, 0.35f, 1, 6000, 0.4f, D);
+
+    p = named(5, "SINGING STRINGS");
+    p->level_db = 0.5f;
+    FX(0, "resonator", 1, 2, 1, 0, 6, 3500, 0.5f);
+    FX(1, "chorus", 1, 0.2f, 0.3f, 0.8f, 0.3f, D, D);
+    FX(2, "hall", 1, 9, 0.8f, 30, 5000, 0.4f, 0.4f);
+
+    p = named(6, "UNDERWATER");
+    p->level_db = -6.0f;
+    FX(0, "drift", 1, 0, 700, 0.45f, 0.55f, 0.05f, D);
+    FX(1, "chorus", 1, 0.15f, 0.7f, 1.f, 0.5f, D, D);
+    FX(2, "blur_echo", 1, 600, 0.5f, 0.7f, 2500, 0.35f, D);
+    FX(3, "hall", 1, 10, 0.8f, 30, 2500, 0.5f, 0.45f);
+
+    p = named(7, "TIDE POOL");
+    p->level_db = 1.5f;
+    FX(0, "tide", 1, 6, 0.6f, 0, 0.7f, D, D);
+    FX(1, "ping_pong", 1, 750, 0.5f, 3500, 1.f, 0.35f, D);
+    FX(2, "hall", 1, 6, 0.65f, 25, 4500, 0.4f, 0.4f);
+
+    p = named(8, "DUB SPACE");
+    p->level_db = -2.5f;
+    FX(0, "drift", 1, 0, 1400, 0.4f, 0.35f, 0.03f, D);
+    FX(1, "tape_echo", 1, 380, 0.78f, 0.4f, 2500, 0.45f, D);
+    FX(2, "spring", 1, 2, 0.6f, 3500, 0.3f, D, D);
+
+    p = named(9, "VAST");
+    FX(0, "tilt", 1, -3, 800, 0, D, D, D);
+    FX(1, "hall", 1, 30, 1.f, 80, 6000, 0.6f, 0.55f);
+    FX(2, "shimmer", 1, 25, 0.3f, 3, 5000, 0.3f, D);
+
+    p = named(10, "SLOW BLOOM");
+    p->level_db = -5.5f;
+    FX(0, "swell", 1, 2.f, 0.5f, 1.f, D, D, D);
+    FX(1, "chorus", 1, 0.2f, 0.5f, 0.9f, 0.4f, D, D);
+    FX(2, "blur_echo", 1, 520, 0.65f, 0.7f, 3500, 0.4f, D);
+    FX(3, "plate", 1, 6, 20, 7000, 0.3f, D, D);
+
+    p = named(11, "PARTICLES");
+    p->level_db = 1.0f;
+    FX(0, "grain_cloud", 1, 220, 18, 1.5f, 0, 0.55f, D);
+    FX(1, "ping_pong", 1, 450, 0.35f, 5000, 1.f, 0.25f, D);
+    FX(2, "hall", 1, 10, 0.85f, 40, 5000, 0.5f, 0.4f);
+
+    p = named(12, "OLD RECORD");
+    p->level_db = -7.0f;
+    FX(0, "vinyl", 1, 0.45f, 0.2f, 0.2f, 0.3f, 0.55f, D);
+    FX(1, "warmth", 1, 0.3f, 0.3f, 8000, -1, D, D);
+    FX(2, "bitcrush", 1, 11, 16000, 7000, 0.2f, D, D);
+    FX(3, "plate", 1, 2.5f, 10, 6000, 0.3f, D, D);
+
+    p = named(13, "SINGING PHASE");
+    p->level_db = -6.0f;
+    FX(0, "vowel", 1, 3, 0.5f, 0.07f, 0.6f, 0.7f, D);
+    FX(1, "phaser", 1, 0.08f, 0.8f, 0.5f, 1, 0.5f, D);
+    FX(2, "ping_pong", 1, 600, 0.45f, 4500, 1.f, 0.3f, D);
+    FX(3, "hall", 1, 8, 0.75f, 30, 5000, 0.4f, 0.35f);
+
+    p = named(14, "BELL GARDEN");
+    p->level_db = 2.0f;
+    FX(0, "ring_mod", 1, 330, 0.2f, 0.6f, 0.3f, D, D);
+    FX(1, "ping_pong", 1, 450, 0.5f, 6000, 1.f, 0.35f, D);
+    FX(2, "shimmer", 1, 14, 0.45f, 0, 7000, 0.4f, D);
+
+    p = named(15, "OCTAVE SPARKLE");
+    p->level_db = 3.0f;
+    FX(0, "grain_cloud", 1, 140, 24, 0.8f, 1, 0.45f, D);
+    FX(1, "tremolo", 1, 0.4f, 0.3f, 2, 0.8f, D, D);
+    FX(2, "plate", 1, 8, 30, 9000, 0.35f, D, D);
+
+    p = named(16, "SPRING RAIN");
+    p->level_db = -3.5f;
+    FX(0, "chorus", 1, 0.3f, 0.3f, 0.8f, 0.25f, D, D);
+    FX(1, "spring", 1, 2.5f, 0.7f, 3500, 0.4f, D, D);
+    FX(2, "multi_tap", 1, 1400, 2, 0.35f, 4500, 0.3f, D);
+
+    p = named(17, "GHOST STATION");
+    p->level_db = -2.5f;
+    FX(0, "radio", 1, 900, 0.6f, 0.35f, 0.35f, 0.85f, D);
+    FX(1, "tape_echo", 1, 600, 0.5f, 0.4f, 3000, 0.3f, D);
+    FX(2, "hall", 1, 9, 0.8f, 30, 4000, 0.4f, 0.4f);
+
+    p = named(18, "WET PAINT");
+    p->level_db = -1.0f;
+    FX(0, "spectral_blur", 1, 4, 0.4f, 5000, 0.55f, D, D);
+    FX(1, "chorus", 1, 0.15f, 0.3f, 1.f, 0.25f, D, D);
+    FX(2, "bloom", 1, 14, 2.5f, 4500, 0.38f, D, D);
+
+    p = named(19, "PASSING TRAIN");
+    p->level_db = 2.5f;
+    FX(0, "doppler", 1, 10, 0.7f, 0, 1.f, D, D);
+    FX(1, "tape_age", 1, 0.2f, 0.15f, 0.2f, 0.3f, 0.05f, D);
+    FX(2, "hall", 1, 6, 0.7f, 20, 5000, 0.3f, 0.3f);
+
+    p = named(20, "ASCENSION");
+    p->level_db = 3.0f;
+    FX(0, "swell", 1, 1.f, 0.5f, 1.f, D, D, D);
+    FX(1, "pitch_echo", 1, 450, 1, 0.55f, 6000, 0.35f, D);
+    FX(2, "shimmer", 1, 16, 0.4f, 0, 6500, 0.4f, D);
+
+    p = named(21, "JET STREAM");
+    p->level_db = -2.0f;
+    FX(0, "flanger", 1, 0.05f, 0.8f, 0.6f, 0.5f, D, D);
+    FX(1, "ping_pong", 1, 520, 0.45f, 5000, 1.f, 0.3f, D);
+    FX(2, "plate", 1, 5, 20, 8000, 0.3f, D, D);
+
+    p = named(22, "SOFT FOCUS");
+    p->level_db = 4.5f;
+    FX(0, "compressor", 1, -28, 6, 20, 400, 8, 1.f);
+    FX(1, "swell", 1, 1.5f, 0.5f, 1.f, D, D, D);
+    FX(2, "vibrato", 1, 0.6f, 0.15f, 1, 0.6f, D, D);
+    FX(3, "bloom", 1, 16, 3, 4000, 0.45f, D, D);
+
+    p = named(23, "ETERNAL");   /* X on Infinite holds the pad */
+    p->level_db = -4.5f;
+    FX(0, "cut", 1, 60, 14000, 0, D, D, D);
+    FX(1, "chorus", 1, 0.25f, 0.4f, 0.8f, 0.35f, D, D);
+    FX(2, "infinite", 1, 25, 0.9f, 4500, 0.45f, D, D);
+
+    p = named(24, "GHOST CHOIR");
+    p->level_db = -2.0f;
+    FX(0, "choir", 1, 0, 0.6f, 0.3f, 0.35f, 0.7f, D);
+    FX(1, "tide", 1, 10, 0.25f, 1, 0.3f, D, D);
+    FX(2, "hall", 1, 12, 0.9f, 40, 4500, 0.5f, 0.45f);
+
+    p = named(25, "DEEP DRONE");
+    p->level_db = -5.0f;
+    FX(0, "sub_octave", 1, 0.6f, 0.25f, 450, 1.f, D, D);
+    FX(1, "tape_age", 1, 0.3f, 0.2f, 0.25f, 0.4f, 0.1f, D);
+    FX(2, "hall", 1, 14, 0.9f, 30, 3500, 0.5f, 0.4f);
+
+    p = named(26, "ORGAN ROOM");
+    p->level_db = -3.0f;
+    FX(0, "warmth", 1, 0.45f, 0.35f, 8000, -2, D, D);
+    FX(1, "rotary", 1, 0, 1.5f, 0.7f, 1.f, D, D);
+    FX(2, "spring", 1, 1.8f, 0.5f, 4000, 0.3f, D, D);
+
+    p = named(27, "GLITCH GARDEN");
+    p->level_db = 1.5f;
+    FX(0, "stutter", 1, 180, 0.3f, 4, 1, 0.9f, D);
+    FX(1, "ping_pong", 1, 360, 0.45f, 5000, 1.f, 0.3f, D);
+    FX(2, "plate", 1, 4, 20, 8000, 0.3f, D, D);
+
+    p = named(28, "HARMONIC HALO");
+    p->level_db = 1.5f;
+    FX(0, "harmony", 1, 6, 7, 8, 0.3f, D, D);
+    FX(1, "cut", 1, 120, 9000, 0, D, D, D);
+    FX(2, "bloom", 1, 14, 2, 5000, 0.32f, D, D);
+
+    p = named(29, "SLOW WAH");
+    p->level_db = -3.0f;
+    FX(0, "swell", 1, 0.6f, 0.5f, 0.7f, D, D, D);
+    FX(1, "envelope", 1, 0, 0.45f, 0.55f, 0.6f, 0.45f, D);
+    FX(2, "tape_echo", 1, 420, 0.4f, 0.25f, 3500, 0.3f, D);
+    FX(3, "hall", 1, 7, 0.7f, 25, 4500, 0.4f, 0.35f);
+}
+#undef FX
+#undef D
+
+/* ---------- loading, and upgrading older patch files ---------- */
+
+static int moved_to[NPATCHES];
+static int moved_count;
+
+int patch_moved(int old) { return old >= 0 && old < NPATCHES ? moved_to[old] : -1; }
+int patch_moved_count(void) { return moved_count; }
+
+static int same_patch(const Patch *a, const Patch *b)
+{
+    return a->used && b->used && !strcmp(a->name, b->name) && patch_same(a, b->slot);
+}
 
 void patch_init(const char *path)
 {
     if (path) snprintf(file_path, sizeof(file_path), "%s", path);
     memset(patches, 0, sizeof(patches));
-    if (!load_file()) factory();
-    else if (!factory_more()) return;
-    factory_more();
+    moved_count = 0;
+    for (int i = 0; i < NPATCHES; i++) moved_to[i] = -1;
+    file_version = 0;
+
+    static Patch fresh_set[NPRESETS];
+    memset(fresh_set, 0, sizeof(fresh_set));
+    target = fresh_set;
+    presets();
+    target = patches;
+
+    if (!load_file()) {
+        memcpy(patches, fresh_set, sizeof(fresh_set));
+        file_version = PRESET_VERSION;
+        save_file();
+        return;
+    }
+    if (file_version >= PRESET_VERSION) return;
+
+    /* An older file: presets you never changed are replaced by the new ones;
+     * anything you saved yourself in slots 1-30 moves to the first free slot
+     * from 31 up, so nothing of yours is lost. */
+    static Patch old_set[NPRESETS];
+    memset(old_set, 0, sizeof(old_set));
+    target = old_set;
+    legacy_factory();
+    legacy_more();
+    target = patches;
+    for (int i = 0; i < NPRESETS; i++) {
+        if (!patches[i].used || same_patch(&patches[i], &old_set[i])) continue;
+        for (int j = NPRESETS; j < NPATCHES; j++)
+            if (!patches[j].used) {
+                patches[j] = patches[i];
+                moved_to[i] = j;
+                moved_count++;
+                break;
+            }
+    }
+    memcpy(patches, fresh_set, sizeof(fresh_set));
+    file_version = PRESET_VERSION;
     save_file();
 }
 
-void patch_store(int i, const SlotSpec spec[NSLOTS], const char *name)
+void patch_store(int i, const SlotSpec spec[NSLOTS], const char *name, float level_db)
 {
     if (i < 0 || i >= NPATCHES) return;
     Patch *p = &patches[i];
@@ -321,6 +592,7 @@ void patch_store(int i, const SlotSpec spec[NSLOTS], const char *name)
     p->used = 1;
     snprintf(p->name, PATCH_NAME, "%s", nm);
     memcpy(p->slot, spec, sizeof(p->slot));
+    p->level_db = level_db;
     save_file();
 }
 

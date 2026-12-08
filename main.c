@@ -14,7 +14,7 @@
 #include "screen.h"
 #include "log.h"
 
-#define VERSION "0.6"
+#define VERSION "0.7"
 
 enum { B_UP, B_DOWN, B_LEFT, B_RIGHT, B_A, B_B, B_X, B_Y,
        B_L1, B_R1, B_L2, B_R2, B_START, B_SELECT, B_MENU, B_COUNT };
@@ -34,7 +34,7 @@ static double clock_now(void) { return (double)(SDL_GetPerformanceCounter() - pe
 
 /* what's saved between runs */
 static int cur_patch = 0, brightness = 2, input_mode = INPUT_AUTO;
-static float trim_db = 0, level_db = 0;
+static float trim_db = 0, level_db = 0, patch_level = 0;
 static int state_dirty;
 static double state_save_at;
 
@@ -103,7 +103,7 @@ static void save_state(void)
 {
     FILE *f = fopen("state.txt.tmp", "w");
     if (!f) return;
-    fprintf(f, "patch %d\ntrim %.1f\nlevel %.1f\ninput %d\nbrightness %d\noutput %s\n", cur_patch + 1, trim_db, level_db, input_mode, brightness, audio_output_pref());
+    fprintf(f, "patch %d\ntrim %.1f\nlevel %.1f\npatch_level %.1f\ninput %d\nbrightness %d\noutput %s\n", cur_patch + 1, trim_db, level_db, patch_level, input_mode, brightness, audio_output_pref());
     SlotSpec spec[NSLOTS];
     engine_get(spec);
     for (int i = 0; i < NSLOTS; i++) patch_write_slot(f, i, &spec[i]);
@@ -134,6 +134,7 @@ static int load_state(void)
         if (!strcmp(k, "patch")) cur_patch = (int)v - 1;
         else if (!strcmp(k, "trim")) trim_db = v;
         else if (!strcmp(k, "level")) level_db = v;
+        else if (!strcmp(k, "patch_level")) patch_level = v;
         else if (!strcmp(k, "input")) input_mode = (int)v;
         else if (!strcmp(k, "brightness")) brightness = (int)v;
     }
@@ -155,6 +156,8 @@ static void load_patch(int i)
     const Patch *p = patch_get(i);
     if (!p || !p->used) { say("PATCH %02d IS EMPTY", i + 1); return; }
     engine_load(p->slot);
+    patch_level = p->level_db;
+    engine_set_patch_level(patch_level);
     cur_patch = i;
     memset(sel_param_of, 0, sizeof(sel_param_of));
     say("%02d %s", i + 1, p->name);
@@ -176,7 +179,7 @@ static void save_patch(int i)
     const Patch *p = patch_get(i);
     char name[PATCH_NAME] = "";
     if (i == cur_patch && p->used) snprintf(name, sizeof(name), "%s", p->name);
-    patch_store(i, spec, name);
+    patch_store(i, spec, name, patch_level);
     cur_patch = i;
     say("SAVED AS %02d %s", i + 1, patch_get(i)->name);
     mark_dirty();
@@ -586,14 +589,23 @@ int main(int argc, char **argv)
     engine_set_lock(audio_lock, audio_unlock);
     patch_init("patches.txt");
     if (!load_state()) load_patch(cur_patch);
+    if (patch_moved(cur_patch) >= 0) cur_patch = patch_moved(cur_patch);   /* it moved up past the presets */
     engine_set_trim(trim_db);
     engine_set_level(level_db);
+    engine_set_patch_level(patch_level);
     engine_set_input_mode(input_mode);
     audio_start(&acfg);
     screen_init();
     {
         const Patch *p = patch_get(cur_patch);
         say("%02d %s", cur_patch + 1, p && p->used ? p->name : "");
+        int first = -1;
+        for (int i = 0; i < NPRESETS; i++) if (patch_moved(i) >= 0 && (first < 0 || patch_moved(i) < first)) first = patch_moved(i);
+        if (patch_moved_count() > 0) {   /* an upgrade put fresh presets in 1-30 */
+            say("NEW PRESETS 1-30. YOURS MOVED TO %02d ON", first + 1);
+            toast_t = 6.f;
+            nlog("presets upgraded; %d of your patches moved, first to %d", patch_moved_count(), first + 1);
+        }
     }
 
     uint32_t *fb = malloc(SCR_W * SCR_H * 4);

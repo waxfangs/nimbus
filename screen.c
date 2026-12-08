@@ -427,7 +427,7 @@ static void patch_list(const UiState *u)
                 if (p->slot[k].def) { dr_disc(300 + dx, ry + 3.5f, 2.5f, screen_hue(p->slot[k].def->category), p->slot[k].on ? 0.9f : 0.3f); dx += 9; }
     }
     if (u->patch_confirm) dr_text_c(SCR_W / 2, 326, "PRESS Y AGAIN TO SAVE THE CHAIN HERE", 1, AMBER, 1.f);
-    else dr_text_c(SCR_W / 2, 326, "A LOAD   Y SAVE HERE   B BACK", 1, DIM, 1.f);
+    else dr_text_c(SCR_W / 2, 326, "A LOAD   Y SAVE HERE   L1/R1 JUMP 10   B BACK", 1, DIM, 1.f);
 }
 
 static void help(const UiState *u)

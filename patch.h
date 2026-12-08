@@ -6,20 +6,27 @@
 #include <stdio.h>
 #include "engine.h"
 
-#define NPATCHES 30
+#define NPATCHES 100
+#define NPRESETS 30          /* slots 1-30 hold the presets */
+#define PRESET_VERSION 2
 #define PATCH_NAME 20
 
 typedef struct {
     char name[PATCH_NAME];
     int used;
+    float level_db;        /* evens out loudness between patches */
     SlotSpec slot[NSLOTS];
 } Patch;
 
 void         patch_init(const char *path);   /* loads, or writes the factory set */
 const Patch *patch_get(int i);
-void         patch_store(int i, const SlotSpec spec[NSLOTS], const char *name);
+void         patch_store(int i, const SlotSpec spec[NSLOTS], const char *name, float level_db);
 void         patch_auto_name(const SlotSpec spec[NSLOTS], char *out, int n);
 int          patch_same(const Patch *p, const SlotSpec spec[NSLOTS]);
+/* after upgrading an older patches.txt: where a patch of yours from slots
+ * 1-30 went (-1 if it didn't move), and how many moved */
+int          patch_moved(int old);
+int          patch_moved_count(void);
 
 /* one "slotN = ..." line, shared with state.txt */
 void patch_write_slot(FILE *f, int i, const SlotSpec *s);

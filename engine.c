@@ -29,7 +29,8 @@ typedef struct {
 static Slot slot[NSLOTS];
 static float sr = 48000.f;
 
-static volatile float trim_g = 1.f, level_g = 1.f;
+static volatile float trim_g = 1.f, level_g = 1.f, patch_g_target = 1.f;
+static float patch_g = 1.f;
 static volatile int muted, input_mode = INPUT_AUTO;
 static volatile float gate_target = 1.f;
 static float gate = 1.f, mute_g = 1.f;
@@ -176,7 +177,8 @@ static void process_block(float *l, float *r, int n)
     for (int i = 0; i < n; i++) {
         ramp(&gate, gate_target, gstep);
         ramp(&mute_g, muted ? 0.f : 1.f, mstep);
-        float gg = gate * mute_g * mute_g * lg;
+        patch_g += (patch_g_target - patch_g) * 0.0005f;
+        float gg = gate * mute_g * mute_g * lg * patch_g;
         float a = l[i] * gg, b = r[i] * gg;
         float aa = fabsf(a), bb = fabsf(b);
         if (aa > 0.8f) a = copysignf(0.8f + 0.2f * soft_clip((aa - 0.8f) * 5.f), a);
@@ -299,6 +301,7 @@ void engine_get(SlotSpec spec[NSLOTS])
 
 void engine_set_trim(float db) { trim_g = db_to_gain(clampf(db, -24.f, 24.f)); }
 void engine_set_level(float db) { level_g = db_to_gain(clampf(db, -30.f, 6.f)); }
+void engine_set_patch_level(float db) { patch_g_target = db_to_gain(clampf(db, -24.f, 12.f)); }
 void engine_set_mute(int m) { muted = m ? 1 : 0; }
 void engine_duck(int down) { gate_target = down ? 0.f : 1.f; }
 int  engine_muted(void) { return muted; }

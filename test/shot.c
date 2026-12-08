@@ -72,7 +72,7 @@ int main(void)
     u.sel_slot = 0;
     u.mode = M_PICKER; u.pick_cat = CAT_DELAY; u.pick_item = 3;
     screen_draw(fb, &u); save("8-picker", fb);
-    u.mode = M_PATCHES; u.patch_sel = 6;
+    u.mode = M_PATCHES; u.patch_sel = 34;
     screen_draw(fb, &u); save("9-patches", fb);
     u.mode = M_CHAIN; u.help = 1;
     screen_draw(fb, &u); save("10-help", fb);

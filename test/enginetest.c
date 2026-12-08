@@ -102,10 +102,10 @@ int main(void)
     /* patch round trip */
     SlotSpec cur[NSLOTS];
     engine_get(cur);
-    patch_store(20, cur, NULL);
+    patch_store(40, cur, NULL, 0.f);
     patch_init("/tmp/nimbus-test-patches.txt");
-    printf("  saved as '%s', reloads identical: %s\n", patch_get(20)->name, patch_same(patch_get(20), cur) ? "yes" : "NO");
-    fails += !patch_same(patch_get(20), cur);
+    printf("  saved as '%s', reloads identical: %s\n", patch_get(40)->name, patch_same(patch_get(40), cur) ? "yes" : "NO");
+    fails += !patch_same(patch_get(40), cur);
 
     engine_shutdown();
     printf(fails ? "%d FAILURES\n" : "all good\n", fails);

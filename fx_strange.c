@@ -137,7 +137,7 @@ static void freeze_process(void *st, float *l, float *r, int n, const float *v)
 }
 
 const FxDef FX_FREEZE = {
-    .key = "freeze", .name = "FREEZE", .about = "B catches the sound and holds it forever",
+    .key = "freeze", .name = "FREEZE", .about = "X catches the sound and holds it forever",
     .category = CAT_STRANGE, .nparams = 5,
     .p = {
         { "GRAIN", 60.f, 900.f, 320.f, CURVE_EXP, UNIT_MS },
