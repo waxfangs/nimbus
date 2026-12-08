@@ -4,12 +4,12 @@
 #include "dsp.h"
 
 /* ======================= FREEZE ======================= */
-/* Press B to catch the last two seconds and hold them forever as a slowly
- * shifting cloud of overlapping grains. Press B again to let it fade away. */
+/* Press X to catch the last two seconds and hold them forever as a slowly
+ * shifting cloud of overlapping grains. Press X again to let it fade away. */
 
 #define FZ_GRAINS 8
 
-typedef struct { int on; float pos, inc, age, len, gl, gr; } Grain;
+typedef struct { int on; float start, inc, age, len, gl, gr; } Grain;
 
 typedef struct {
     float sr;
@@ -84,7 +84,7 @@ static void spawn(Freeze *f, float len, float drift_cents)
         float span = (float)f->frz_len - len * g->inc - 8.f;
         /* favour the most recent part of the capture: it is what you just heard */
         float u = rng_f(&f->rng);
-        g->pos = clampf(span * (1.f - u * u), 0.f, span);
+        g->start = clampf(span * (1.f - u * u), 0.f, span);
         g->len = len;
         g->age = 0;
         float s = rng_bi(&f->rng) * 0.6f;
@@ -117,13 +117,13 @@ static void freeze_process(void *st, float *l, float *r, int n, const float *v)
                 Grain *g = &f->g[k];
                 if (!g->on) continue;
                 float w = 0.5f - 0.5f * cosf(TAU * g->age / g->len);
-                int ip = (int)g->pos;
-                float fr = g->pos - (float)ip;
+                float pos = g->start + g->age * g->inc;   /* never accumulated: no drift */
+                int ip = (int)pos;
+                float fr = pos - (float)ip;
                 float xl = f->frz_l[ip] + (f->frz_l[ip + 1] - f->frz_l[ip]) * fr;
                 float xr = f->frz_r[ip] + (f->frz_r[ip + 1] - f->frz_r[ip]) * fr;
                 gl += xl * w * g->gl;
                 gr += xr * w * g->gr;
-                g->pos += g->inc;
                 g->age += 1.f;
                 if (g->age >= g->len) g->on = 0;
             }
@@ -244,7 +244,7 @@ const FxDef FX_RESONATOR = {
 #define GC_MAX 24
 static const char *const GC_PITCH[] = { "NONE", "OCTAVES", "FIFTHS", "DRIFT" };
 
-typedef struct { int on; float d, step, age, len, gl, gr; } CGrain;
+typedef struct { int on; float d0, step, age, len, gl, gr; } CGrain;
 
 typedef struct {
     float sr;
@@ -293,7 +293,7 @@ static void cloud_spawn(Cloud *c, float len, float spread, int mode)
         float maxd = (float)delay_size(&c->dl) - 8.f;
         float need = 4.f + (ratio > 1.f ? len * (ratio - 1.f) : 0.f);   /* never overtake the write head */
         float room = maxd - (ratio < 1.f ? len * (1.f - ratio) : 0.f);
-        g->d = clampf(need + rng_f(&c->rng) * spread, need, room);
+        g->d0 = clampf(need + rng_f(&c->rng) * spread, need, room);
         g->step = 1.f - ratio;
         g->len = len;
         g->age = 0;
@@ -328,9 +328,9 @@ static void cloud_process(void *st, float *l, float *r, int n, const float *v)
             CGrain *g = &c->g[k];
             if (!g->on) continue;
             float w = 0.5f - 0.5f * cosf(TAU * g->age / g->len);
-            ol += delay_read(&c->dl, g->d) * w * g->gl;
-            orr += delay_read(&c->dr, g->d) * w * g->gr;
-            g->d += g->step;
+            float d = g->d0 + g->age * g->step;   /* never accumulated: no drift */
+            ol += delay_read(&c->dl, d) * w * g->gl;
+            orr += delay_read(&c->dr, d) * w * g->gr;
             if (++g->age >= g->len) g->on = 0;
         }
         l[i] = l[i] * dry + ol * norm * wet;
@@ -343,7 +343,7 @@ const FxDef FX_GRAIN_CLOUD = {
     .category = CAT_STRANGE, .nparams = 5,
     .p = {
         { "SIZE",    30.f, 600.f, 180.f, CURVE_EXP, UNIT_MS },
-        { "DENSITY", 2.f, 60.f, 14.f, CURVE_EXP, UNIT_INT },
+        { "DENSITY", 2.f, 60.f, 14.f, CURVE_EXP, UNIT_PER_SEC },
         { "SPREAD",  0.05f, 4.f, 1.f, CURVE_EXP, UNIT_SEC },
         { "PITCH",   0.f, 3.f, 0.f, CURVE_LIN, UNIT_LABEL, GC_PITCH, 4 },
         { "MIX",     0.f, 1.f, 0.5f, CURVE_LIN, UNIT_PCT },

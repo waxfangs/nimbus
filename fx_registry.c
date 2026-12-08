@@ -108,6 +108,8 @@ void fx_param_format(const ParamDef *p, float k, char *out, int n)
     case UNIT_CENTS: snprintf(out, n, "%d CENTS", (int)lrintf(v)); break;
     case UNIT_DB:    snprintf(out, n, "%+.1f DB", v); break;
     case UNIT_INT:   snprintf(out, n, "%d", (int)lrintf(v)); break;
+    case UNIT_RATIO: snprintf(out, n, "%.1f:1", v); break;
+    case UNIT_PER_SEC: snprintf(out, n, "%d/S", (int)lrintf(v)); break;
     case UNIT_LABEL: {
         int i = (int)v;
         snprintf(out, n, "%s", (i >= 0 && i < p->nlabels) ? p->labels[i] : "?");

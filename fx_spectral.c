@@ -1,4 +1,4 @@
-/* Nimbus - spectral: SPECTRAL BLUR
+/* Nimbus - spectral: SMEAR (spectral blur)
  * The sound is split into 512 frequency bands many times a second; each band's
  * loudness is smoothed over time (and across neighbouring bands), so notes
  * smear and bleed into one another like wet paint. */
@@ -159,11 +159,11 @@ static void sb_process(void *st, float *l, float *r, int n, const float *v)
 }
 
 const FxDef FX_SPECTRAL_BLUR = {
-    .key = "spectral_blur", .name = "BLUR", .about = "Smears notes into each other like wet paint",
+    .key = "spectral_blur", .name = "SMEAR", .about = "Smears notes into each other like wet paint",
     .category = CAT_STRANGE, .nparams = 4,
     .p = {
         { "BLUR",  0.05f, 12.f, 2.5f, CURVE_EXP, UNIT_SEC },
-        { "SMEAR", 0.f, 1.f, 0.3f, CURVE_LIN, UNIT_PCT },
+        { "SPREAD", 0.f, 1.f, 0.3f, CURVE_LIN, UNIT_PCT },
         { "TONE",  1000.f, 16000.f, 6000.f, CURVE_EXP, UNIT_HZ },
         { "MIX",   0.f, 1.f, 0.5f, CURVE_LIN, UNIT_PCT },
     },

@@ -324,7 +324,7 @@ static void legacy_more(void)
  * COMPRESSOR: thresh ratio attack release makeup mix
  * FREEZE: grain drift level dry fade           RESONATOR: note octave chord decay tone mix
  * GRAINS: size density spread pitch mix        RING MOD: freq drift spread mix
- * BLUR: blur smear tone mix                    DOPPLER: period close path mix
+ * SMEAR: blur spread tone mix                  DOPPLER: period close path mix
  * STUTTER: slice chance repeats mode mix       HARMONY: voice a, voice b, detune, mix
  * SUB OCTAVE: sub1 sub2 tone dry               CHOIR: vowel voices breath move mix */
 #define D NAN

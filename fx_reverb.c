@@ -438,6 +438,7 @@ static void inf_process(void *st, float *l, float *r, int n, const float *v)
     if (f->held) {   /* nothing leaves the tank and nothing new goes in */
         for (int k = 0; k < RV_N; k++) f->c.g[k] = 1.f;
         f->c.damp = 1.f;
+        f->c.mod_depth = 0.f;   /* the wobble would slowly soften a held pad */
     }
     float step = 1.f / (0.08f * f->c.sr);
     float dry, wet;

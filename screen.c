@@ -276,7 +276,7 @@ static void card(const UiState *u)
     dr_text(26, y + 14, d->name, 2, hue, 1.f);
     dr_text(26, y + 36, d->about, 1, SOFT, 0.9f);
 
-    /* on/off pill and the B action */
+    /* on/off pill and the X action */
     int px = SCR_W - 26;
     const char *st = on ? "ON" : engine_ringing(u->sel_slot) ? "RINGING OUT" : "OFF";
     int sw = dr_text_w(st, 1) + 16;

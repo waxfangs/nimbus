@@ -91,7 +91,7 @@ Strange     FREEZE      X catches the sound and holds it forever
             RESONATOR   four tuned strings ring with your sound
             GRAINS      scatters the sound into a swarm of particles
             RING MOD    metallic, bell-like tones
-            BLUR        smears notes into each other like wet paint
+            SMEAR       smears notes into each other like wet paint
             DOPPLER     the sound passes by you like a train
             STUTTER     catches slices and repeats them: glitches
             HARMONY     adds voices a fifth, octave or third away

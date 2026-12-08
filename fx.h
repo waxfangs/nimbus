@@ -14,7 +14,7 @@ enum { CAT_REVERB, CAT_DELAY, CAT_MOD, CAT_FILTER, CAT_TEXTURE, CAT_DYNAMICS, CA
 extern const char *CAT_NAMES[CAT_COUNT];
 
 enum { CURVE_LIN, CURVE_EXP };
-enum { UNIT_PCT, UNIT_MS, UNIT_SEC, UNIT_HZ, UNIT_CENTS, UNIT_DB, UNIT_INT, UNIT_LABEL };
+enum { UNIT_PCT, UNIT_MS, UNIT_SEC, UNIT_HZ, UNIT_CENTS, UNIT_DB, UNIT_INT, UNIT_RATIO, UNIT_PER_SEC, UNIT_LABEL };
 
 typedef struct {
     const char *name;     /* shown on screen, upper case, <= 9 chars */
@@ -34,8 +34,8 @@ typedef struct FxDef {
     int nparams;
     ParamDef p[FX_MAXP];
     int has_tail;         /* keeps ringing out after being switched off (trails) */
-    int tap_param;        /* which parameter B (tap tempo) sets, or -1 */
-    const char *action;   /* what B does for this effect ("FREEZE"), or NULL */
+    int tap_param;        /* which parameter X (tap tempo) sets, or -1 */
+    const char *action;   /* what X does for this effect ("FREEZE"), or NULL */
     float load;           /* rough CPU weight, 1.0 = a big reverb */
 
     void *(*create)(float sr);
@@ -44,7 +44,7 @@ typedef struct FxDef {
      * (smoothed by the chain, already mapped through min/max/curve). n <= 256. */
     void  (*process)(void *st, float *l, float *r, int n, const float *v);
     void  (*reset)(void *st);          /* clear all sound (optional) */
-    void  (*act)(void *st);            /* the B action, audio thread (optional) */
+    void  (*act)(void *st);            /* the X action, audio thread (optional) */
     void  (*bypass)(void *st);         /* switched off, audio thread (optional) */
     int   (*active)(void *st);         /* action state for the screen (optional) */
 } FxDef;

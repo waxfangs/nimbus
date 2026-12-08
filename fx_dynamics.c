@@ -112,7 +112,7 @@ const FxDef FX_COMPRESSOR = {
     .category = CAT_DYNAMICS, .nparams = 6,
     .p = {
         { "THRESH",  -40.f, 0.f, -20.f, CURVE_LIN, UNIT_DB },
-        { "RATIO",   1.f, 20.f, 4.f, CURVE_EXP, UNIT_INT },
+        { "RATIO",   1.f, 20.f, 4.f, CURVE_EXP, UNIT_RATIO },
         { "ATTACK",  1.f, 100.f, 15.f, CURVE_EXP, UNIT_MS },
         { "RELEASE", 30.f, 2000.f, 250.f, CURVE_EXP, UNIT_MS },
         { "MAKEUP",  0.f, 12.f, 6.f, CURVE_LIN, UNIT_DB },
