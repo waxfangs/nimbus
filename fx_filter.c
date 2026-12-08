@@ -162,3 +162,66 @@ const FxDef FX_VOWEL = {
     .has_tail = 0, .tap_param = -1, .load = 0.15f,
     .create = vowel_create, .destroy = vowel_destroy, .process = vowel_process, .reset = vowel_reset,
 };
+
+/* ======================= ENVELOPE ======================= */
+/* A filter that opens with how loud you play: an auto-wah, or a slow bloom of
+ * brightness on each swell. */
+
+static const char *const ENV_TYPES[] = { "LOW PASS", "BAND PASS" };
+
+typedef struct {
+    float sr;
+    Svf fl, fr;
+    float env;
+    int count;
+} EnvFilter;
+
+static void *envf_create(float sr)
+{
+    EnvFilter *e = calloc(1, sizeof(EnvFilter));
+    if (!e) return NULL;
+    e->sr = sr;
+    svf_set(&e->fl, 300.f, 0.4f, sr);
+    svf_set(&e->fr, 300.f, 0.4f, sr);
+    return e;
+}
+static void envf_destroy(void *st) { free(st); }
+static void envf_reset(void *st) { EnvFilter *e = st; e->fl.ic1 = e->fl.ic2 = e->fr.ic1 = e->fr.ic2 = 0; e->env = 0; }
+
+static void envf_process(void *st, float *l, float *r, int n, const float *v)
+{
+    EnvFilter *e = st;
+    /* v: type, sense, range, response s, reso */
+    int bp = (int)v[0] == 1;
+    float sense = 2.f + v[1] * 30.f, octaves = 1.f + v[2] * 6.f;
+    float att = onepole_coef(60.f, e->sr), rel = 1.f - expf(-1.f / (v[3] * e->sr));
+    for (int i = 0; i < n; i++) {
+        float x = fmaxf(fabsf(l[i]), fabsf(r[i]));
+        e->env += (x - e->env) * (x > e->env ? att : rel);
+        if ((e->count++ & 7) == 0) {
+            float o = clampf(e->env * sense, 0.f, 1.f);
+            float fc = 120.f * exp2f(octaves * o);
+            svf_set(&e->fl, fc, v[4], e->sr);
+            svf_set(&e->fr, fc * 1.01f, v[4], e->sr);
+        }
+        float bl, br;
+        float ll = svf_tick(&e->fl, l[i], &bl, NULL);
+        float lr = svf_tick(&e->fr, r[i], &br, NULL);
+        l[i] = soft_clip((bp ? bl * e->fl.k * 1.5f : ll) * 0.8f) * 1.25f;
+        r[i] = soft_clip((bp ? br * e->fr.k * 1.5f : lr) * 0.8f) * 1.25f;
+    }
+}
+
+const FxDef FX_ENVELOPE = {
+    .key = "envelope", .name = "ENVELOPE", .about = "A filter that opens the harder you play",
+    .category = CAT_FILTER, .nparams = 5,
+    .p = {
+        { "TYPE",     0.f, 1.f, 0.f, CURVE_LIN, UNIT_LABEL, ENV_TYPES, 2 },
+        { "SENSE",    0.f, 1.f, 0.5f, CURVE_LIN, UNIT_PCT },
+        { "RANGE",    0.f, 1.f, 0.6f, CURVE_LIN, UNIT_PCT },
+        { "RESPONSE", 0.02f, 2.f, 0.25f, CURVE_EXP, UNIT_SEC },
+        { "RESO",     0.f, 1.f, 0.5f, CURVE_LIN, UNIT_PCT },
+    },
+    .has_tail = 0, .tap_param = -1, .load = 0.12f,
+    .create = envf_create, .destroy = envf_destroy, .process = envf_process, .reset = envf_reset,
+};

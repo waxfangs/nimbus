@@ -302,3 +302,155 @@ const FxDef FX_BLUR_ECHO = {
     .has_tail = 1, .tap_param = 0, .load = 0.3f,
     .create = blur_create, .destroy = blur_destroy, .process = blur_process, .reset = blur_reset,
 };
+
+/* ======================= MULTI-TAP ======================= */
+/* One long delay heard at four points: rhythmic patterns of echoes. */
+
+static const char *const MT_PATTERNS[] = { "EVEN", "DOTTED", "SCATTER", "RISING" };
+static const float MT_POS[4][4] = {
+    { 0.25f, 0.5f, 0.75f, 1.f },
+    { 0.1875f, 0.375f, 0.75f, 1.f },
+    { 0.17f, 0.41f, 0.66f, 1.f },
+    { 0.25f, 0.5f, 0.75f, 1.f },
+};
+static const float MT_GAIN[4][4] = {
+    { 1.f, 0.8f, 0.62f, 0.48f },
+    { 0.9f, 0.75f, 0.6f, 0.5f },
+    { 0.7f, 0.95f, 0.6f, 0.8f },
+    { 0.3f, 0.5f, 0.72f, 0.95f },
+};
+static const float MT_PAN[4] = { -0.7f, 0.7f, -0.35f, 0.35f };
+
+typedef struct {
+    float sr;
+    Delay d;
+    float t_s, glide, lp;
+} MultiTap;
+
+static void *mt_create(float sr)
+{
+    MultiTap *m = calloc(1, sizeof(MultiTap));
+    if (!m) return NULL;
+    if (!delay_init(&m->d, (int)(3.1f * sr))) { free(m); return NULL; }
+    m->sr = sr;
+    m->glide = 1.f - expf(-1.f / (0.1f * sr));
+    m->t_s = -1;
+    return m;
+}
+static void mt_destroy(void *st) { MultiTap *m = st; delay_free(&m->d); free(m); }
+static void mt_reset(void *st) { MultiTap *m = st; delay_clear(&m->d); m->lp = 0; }
+
+static void mt_process(void *st, float *l, float *r, int n, const float *v)
+{
+    MultiTap *m = st;
+    /* v: time, pattern, feedback, tone, mix */
+    float target = v[0] * m->sr / 1000.f;
+    if (m->t_s < 0) m->t_s = target;
+    int pat = (int)v[1] & 3;
+    float fb = v[2], a = onepole_coef(v[3], m->sr);
+    float maxd = (float)delay_size(&m->d) - 8.f;
+    float dry, wet;
+    mix_gains(v[4], &dry, &wet);
+    for (int i = 0; i < n; i++) {
+        m->t_s += (target - m->t_s) * m->glide;
+        float wl = 0, wr = 0, last = 0;
+        for (int k = 0; k < 4; k++) {
+            float y = delay_read(&m->d, clampf(m->t_s * MT_POS[pat][k], 3.f, maxd)) * MT_GAIN[pat][k];
+            wl += y * (1.f - MT_PAN[k]) * 0.6f;
+            wr += y * (1.f + MT_PAN[k]) * 0.6f;
+            last = y;
+        }
+        m->lp += a * (last - m->lp);
+        delay_write(&m->d, soft_clip((l[i] + r[i]) * 0.5f + fb * m->lp));
+        l[i] = l[i] * dry + wl * wet;
+        r[i] = r[i] * dry + wr * wet;
+    }
+}
+
+const FxDef FX_MULTI_TAP = {
+    .key = "multi_tap", .name = "MULTI-TAP", .about = "Four echoes at once in rhythmic patterns",
+    .category = CAT_DELAY, .nparams = 5,
+    .p = {
+        { "TIME",     200.f, 3000.f, 1200.f, CURVE_EXP, UNIT_MS },
+        { "PATTERN",  0.f, 3.f, 0.f, CURVE_LIN, UNIT_LABEL, MT_PATTERNS, 4 },
+        { "FEEDBACK", 0.f, 0.9f, 0.3f, CURVE_LIN, UNIT_PCT },
+        { "TONE",     1200.f, 14000.f, 5000.f, CURVE_EXP, UNIT_HZ },
+        { "MIX",      0.f, 1.f, 0.4f, CURVE_LIN, UNIT_PCT },
+    },
+    .has_tail = 1, .tap_param = 0, .load = 0.2f,
+    .create = mt_create, .destroy = mt_destroy, .process = mt_process, .reset = mt_reset,
+};
+
+/* ======================= PITCH ECHO ======================= */
+/* Every repeat is shifted again, so the echoes climb or fall. */
+
+static const char *const PE_STEPS[] = { "+OCTAVE", "+FIFTH", "+FOURTH", "-FIFTH", "-OCTAVE", "DETUNE" };
+static const float PE_RATIO[] = { 2.f, 1.4983071f, 1.3348399f, 0.6674199f, 0.5f, 1.0057929f };
+
+typedef struct {
+    float sr;
+    Delay dl, dr;
+    PitchShift ps;
+    float t_s, glide, lp, hp;
+} PitchEcho;
+
+static void *pe_create(float sr)
+{
+    PitchEcho *e = calloc(1, sizeof(PitchEcho));
+    if (!e) return NULL;
+    int ok = delay_init(&e->dl, (int)(1.6f * sr)) && delay_init(&e->dr, (int)(1.6f * sr)) && pitch_init(&e->ps, 0.07f * sr);
+    if (!ok) { delay_free(&e->dl); delay_free(&e->dr); delay_free(&e->ps.d); free(e); return NULL; }
+    e->sr = sr;
+    e->glide = 1.f - expf(-1.f / (0.1f * sr));
+    e->t_s = -1;
+    return e;
+}
+static void pe_destroy(void *st) { PitchEcho *e = st; delay_free(&e->dl); delay_free(&e->dr); delay_free(&e->ps.d); free(e); }
+static void pe_reset(void *st)
+{
+    PitchEcho *e = st;
+    delay_clear(&e->dl); delay_clear(&e->dr); delay_clear(&e->ps.d);
+    e->lp = e->hp = 0;
+}
+
+static void pe_process(void *st, float *l, float *r, int n, const float *v)
+{
+    PitchEcho *e = st;
+    /* v: time, interval, feedback, tone, mix */
+    float target = v[0] * e->sr / 1000.f;
+    if (e->t_s < 0) e->t_s = target;
+    int k = (int)v[1];
+    if (k < 0 || k > 5) k = 1;
+    float ratio = PE_RATIO[k], fb = v[2];
+    float a = onepole_coef(v[3], e->sr), ah = onepole_coef(90.f, e->sr);
+    float maxd = (float)delay_size(&e->dl) - 8.f;
+    float dry, wet;
+    mix_gains(v[4], &dry, &wet);
+    for (int i = 0; i < n; i++) {
+        e->t_s += (target - e->t_s) * e->glide;
+        float yl = delay_read(&e->dl, clampf(e->t_s, 3.f, maxd));
+        float yr = delay_read(&e->dr, clampf(e->t_s * 1.04f, 3.f, maxd));
+        float shifted = pitch_tick(&e->ps, (yl + yr) * 0.5f, ratio);
+        e->lp += a * (shifted - e->lp);
+        e->hp += ah * (e->lp - e->hp);
+        float f = soft_clip((e->lp - e->hp) * fb);
+        delay_write(&e->dl, soft_clip(l[i] + f));
+        delay_write(&e->dr, soft_clip(r[i] + f));
+        l[i] = l[i] * dry + yl * wet;
+        r[i] = r[i] * dry + yr * wet;
+    }
+}
+
+const FxDef FX_PITCH_ECHO = {
+    .key = "pitch_echo", .name = "PITCH ECHO", .about = "Every repeat climbs or falls in pitch",
+    .category = CAT_DELAY, .nparams = 5,
+    .p = {
+        { "TIME",     100.f, 1500.f, 500.f, CURVE_EXP, UNIT_MS },
+        { "INTERVAL", 0.f, 5.f, 1.f, CURVE_LIN, UNIT_LABEL, PE_STEPS, 6 },
+        { "FEEDBACK", 0.f, 0.9f, 0.55f, CURVE_LIN, UNIT_PCT },
+        { "TONE",     1200.f, 12000.f, 5000.f, CURVE_EXP, UNIT_HZ },
+        { "MIX",      0.f, 1.f, 0.4f, CURVE_LIN, UNIT_PCT },
+    },
+    .has_tail = 1, .tap_param = 0, .load = 0.25f,
+    .create = pe_create, .destroy = pe_destroy, .process = pe_process, .reset = pe_reset,
+};

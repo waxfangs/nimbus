@@ -271,3 +271,137 @@ const FxDef FX_PLATE = {
     .has_tail = 1, .tap_param = -1, .load = 1.0f,
     .create = hall_create, .destroy = hall_destroy, .process = plate_process, .reset = hall_reset,
 };
+
+/* ======================= BLOOM ======================= */
+/* A big reverb whose tail swells in behind each new phrase instead of
+ * arriving all at once. */
+
+typedef struct {
+    RvCore c;
+    float env_f, env_s, g;
+    int falling, holdoff;
+} Bloom;
+
+static void *bloom_create(float sr)
+{
+    Bloom *b = calloc(1, sizeof(Bloom));
+    if (!b) return NULL;
+    if (!rv_init(&b->c, sr)) { rv_free(&b->c); free(b); return NULL; }
+    return b;
+}
+static void bloom_destroy(void *st) { Bloom *b = st; rv_free(&b->c); free(b); }
+static void bloom_reset(void *st) { Bloom *b = st; rv_clear(&b->c); b->env_f = b->env_s = b->g = 0; b->falling = 0; }
+
+static void bloom_process(void *st, float *l, float *r, int n, const float *v)
+{
+    Bloom *b = st;
+    /* v: decay, bloom s, tone, mix */
+    float sr = b->c.sr;
+    rv_setup(&b->c, v[0], 0.95f, v[2], 0.5f, 40.f);
+    float up = 1.f / (v[1] * sr), down = 1.f / (0.15f * sr);
+    float fa = onepole_coef(400.f, sr), fr = onepole_coef(8.f, sr), sl = onepole_coef(1.f, sr);
+    float dry, wet;
+    mix_gains(v[3], &dry, &wet);
+    for (int i = 0; i < n; i++) {
+        float x = fmaxf(fabsf(l[i]), fabsf(r[i]));
+        b->env_f += (x - b->env_f) * (x > b->env_f ? fa : fr);
+        b->env_s += (b->env_f - b->env_s) * sl;
+        if (b->holdoff > 0) b->holdoff--;
+        if (b->holdoff == 0 && b->env_f > 0.01f && b->env_f > b->env_s * 1.8f) { b->falling = 1; b->holdoff = (int)(0.4f * sr); }
+        if (b->falling) { b->g -= down; if (b->g <= 0.25f) { b->g = 0.25f; b->falling = 0; } }
+        else if (b->g < 1.f) { b->g += up; if (b->g > 1.f) b->g = 1.f; }
+        float gg = b->g * b->g * (3.f - 2.f * b->g);
+        float ol, orr;
+        rv_tick(&b->c, l[i], r[i], 0.f, &ol, &orr);
+        l[i] = l[i] * dry + ol * wet * gg * 0.9f;
+        r[i] = r[i] * dry + orr * wet * gg * 0.9f;
+    }
+}
+
+const FxDef FX_BLOOM = {
+    .key = "bloom", .name = "BLOOM", .about = "A reverb that swells in slowly behind you",
+    .category = CAT_REVERB, .nparams = 4,
+    .p = {
+        { "DECAY", 1.f, 40.f, 12.f, CURVE_EXP, UNIT_SEC },
+        { "BLOOM", 0.2f, 8.f, 2.f, CURVE_EXP, UNIT_SEC },
+        { "TONE",  1200.f, 12000.f, 4500.f, CURVE_EXP, UNIT_HZ },
+        { "MIX",   0.f, 1.f, 0.5f, CURVE_LIN, UNIT_PCT },
+    },
+    .has_tail = 1, .tap_param = -1, .load = 1.0f,
+    .create = bloom_create, .destroy = bloom_destroy, .process = bloom_process, .reset = bloom_reset,
+};
+
+/* ======================= SPRING ======================= */
+/* A delay loop full of dispersive allpasses: the chirpy, drippy boing of
+ * an amp's spring tank. */
+
+#define SPR_AP 16
+
+typedef struct {
+    float sr;
+    Delay d[2];
+    float len[2];
+    float s[2][SPR_AP];
+    float lp[2], hp[2];
+} Spring;
+
+static void *spring_create(float sr)
+{
+    Spring *s = calloc(1, sizeof(Spring));
+    if (!s) return NULL;
+    s->sr = sr;
+    s->len[0] = 0.037f * sr;
+    s->len[1] = 0.0413f * sr;
+    if (!delay_init(&s->d[0], (int)(0.05f * sr)) || !delay_init(&s->d[1], (int)(0.05f * sr))) {
+        delay_free(&s->d[0]); delay_free(&s->d[1]); free(s); return NULL;
+    }
+    return s;
+}
+static void spring_destroy(void *st) { Spring *s = st; delay_free(&s->d[0]); delay_free(&s->d[1]); free(s); }
+static void spring_reset(void *st)
+{
+    Spring *s = st;
+    delay_clear(&s->d[0]); delay_clear(&s->d[1]);
+    memset(s->s, 0, sizeof(s->s));
+    s->lp[0] = s->lp[1] = s->hp[0] = s->hp[1] = 0;
+}
+
+static void spring_process(void *st, float *l, float *r, int n, const float *v)
+{
+    Spring *s = st;
+    /* v: decay, drip, tone, mix */
+    float a = -0.35f - 0.4f * v[1];
+    float alp = onepole_coef(v[2], s->sr), ahp = onepole_coef(120.f, s->sr);
+    float g[2] = { t60_gain(s->len[0], v[0], s->sr), t60_gain(s->len[1], v[0], s->sr) };
+    float dry, wet;
+    mix_gains(v[3], &dry, &wet);
+    for (int i = 0; i < n; i++) {
+        float *io[2] = { &l[i], &r[i] };
+        for (int c = 0; c < 2; c++) {
+            float y = delay_read(&s->d[c], s->len[c]);
+            for (int k = 0; k < SPR_AP; k++) {   /* first-order allpasses: high notes arrive first */
+                float o = a * y + s->s[c][k];
+                s->s[c][k] = y - a * o;
+                y = o;
+            }
+            s->lp[c] += alp * (y - s->lp[c]);
+            s->hp[c] += ahp * (s->lp[c] - s->hp[c]);
+            float out = s->lp[c] - s->hp[c];
+            delay_write(&s->d[c], soft_clip(*io[c] * 0.6f + out * g[c]));
+            *io[c] = *io[c] * dry + out * wet * 1.4f;
+        }
+    }
+}
+
+const FxDef FX_SPRING = {
+    .key = "spring", .name = "SPRING", .about = "Drippy, boingy amp-style spring tank",
+    .category = CAT_REVERB, .nparams = 4,
+    .p = {
+        { "DECAY", 0.5f, 6.f, 2.f, CURVE_EXP, UNIT_SEC },
+        { "DRIP",  0.f, 1.f, 0.6f, CURVE_LIN, UNIT_PCT },
+        { "TONE",  1500.f, 9000.f, 4000.f, CURVE_EXP, UNIT_HZ },
+        { "MIX",   0.f, 1.f, 0.35f, CURVE_LIN, UNIT_PCT },
+    },
+    .has_tail = 1, .tap_param = -1, .load = 0.2f,
+    .create = spring_create, .destroy = spring_destroy, .process = spring_process, .reset = spring_reset,
+};

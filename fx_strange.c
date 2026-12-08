@@ -394,3 +394,89 @@ const FxDef FX_RING_MOD = {
     .has_tail = 0, .tap_param = -1, .load = 0.05f,
     .create = ring_create, .destroy = ring_destroy, .process = ring_process,
 };
+
+/* ======================= DOPPLER ======================= */
+/* The sound becomes a moving source: it passes by, circles you or swings
+ * side to side, rising and falling in pitch, loudness and brightness. */
+
+static const char *const DOP_PATHS[] = { "PASS BY", "ORBIT", "SWING" };
+
+typedef struct {
+    float sr;
+    Delay d;
+    float ph;
+    float lp[2][2];   /* head, channel */
+} Doppler;
+
+static void *dop_create(float sr)
+{
+    Doppler *d = calloc(1, sizeof(Doppler));
+    if (!d) return NULL;
+    if (!delay_init(&d->d, (int)(0.16f * sr))) { free(d); return NULL; }
+    d->sr = sr;
+    return d;
+}
+static void dop_destroy(void *st) { Doppler *d = st; delay_free(&d->d); free(d); }
+static void dop_reset(void *st) { Doppler *d = st; delay_clear(&d->d); memset(d->lp, 0, sizeof(d->lp)); }
+
+/* where the source is (metres) at point p of its path; the listener is at 0,0 */
+static void dop_pos(int path, float p, float h, float *x, float *y)
+{
+    switch (path) {
+    case 1:  *x = 8.f * cosf(TAU * p); *y = h + 9.f + 8.f * sinf(TAU * p); break;
+    case 2:  *x = 25.f * sinf(TAU * p); *y = h; break;
+    default: *x = -30.f + 60.f * p; *y = h; break;
+    }
+}
+
+static void dop_process(void *st, float *l, float *r, int n, const float *v)
+{
+    Doppler *d = st;
+    /* v: period s, close, path, mix */
+    float sr = d->sr;
+    float inc = 1.f / (v[0] * sr), h = 20.f - 19.f * v[1];
+    int path = (int)v[2];
+    int heads = path == 0 ? 2 : 1;   /* passing: two sources take turns, so it never jumps */
+    float dry, wet;
+    mix_gains(v[3], &dry, &wet);
+    float maxd = (float)delay_size(&d->d) - 8.f;
+    for (int i = 0; i < n; i++) {
+        delay_write(&d->d, (l[i] + r[i]) * 0.5f);
+        d->ph += inc;
+        if (d->ph >= 1.f) d->ph -= 1.f;
+        float ol = 0, orr = 0;
+        for (int k = 0; k < heads; k++) {
+            float p = d->ph + 0.5f * (float)k;
+            if (p >= 1.f) p -= 1.f;
+            float x, y;
+            dop_pos(path, p, h, &x, &y);
+            float dist = sqrtf(x * x + y * y) + 0.5f;
+            float near = (h + 1.f) / (dist + 1.f);
+            float s = heads == 2 ? sinf(PI_F * p) : 1.f;
+            float amp = sqrtf(near) * (heads == 2 ? s * s : 1.f);
+            float a = onepole_coef(16000.f * clampf(near, 0.12f, 1.f), sr);
+            float y0 = delay_read(&d->d, clampf(dist / 343.f * sr + 2.f, 2.f, maxd));
+            float pan = clampf(x / dist, -1.f, 1.f);
+            float ang = (pan + 1.f) * (PI_F * 0.25f);
+            d->lp[k][0] += a * (y0 * cosf(ang) * 1.41421356f - d->lp[k][0]);
+            d->lp[k][1] += a * (y0 * sinf(ang) * 1.41421356f - d->lp[k][1]);
+            ol += d->lp[k][0] * amp;
+            orr += d->lp[k][1] * amp;
+        }
+        l[i] = l[i] * dry + ol * wet;
+        r[i] = r[i] * dry + orr * wet;
+    }
+}
+
+const FxDef FX_DOPPLER = {
+    .key = "doppler", .name = "DOPPLER", .about = "The sound passes by you like a train",
+    .category = CAT_STRANGE, .nparams = 4,
+    .p = {
+        { "PERIOD", 1.f, 30.f, 8.f, CURVE_EXP, UNIT_SEC },
+        { "CLOSE",  0.f, 1.f, 0.6f, CURVE_LIN, UNIT_PCT },
+        { "PATH",   0.f, 2.f, 0.f, CURVE_LIN, UNIT_LABEL, DOP_PATHS, 3 },
+        { "MIX",    0.f, 1.f, 1.f, CURVE_LIN, UNIT_PCT },
+    },
+    .has_tail = 0, .tap_param = 0, .load = 0.12f,
+    .create = dop_create, .destroy = dop_destroy, .process = dop_process, .reset = dop_reset,
+};

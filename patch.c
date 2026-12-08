@@ -222,6 +222,45 @@ static int factory_more(void)
     FX(0, "grain_cloud", 1, 140, 24, 0.8f, 1, 0.5f, D);
     FX(1, "tremolo", 1, 0.4f, 0.35f, 2, 0.8f, D, D);
     FX(2, "plate", 1, 8, 30, 9000, 0.4f, D, D);
+
+    /* batch 2
+     * BLOOM: decay bloom tone mix            SPRING: decay drip tone mix
+     * MULTI-TAP: time pattern fb tone mix    PITCH ECHO: time interval fb tone mix
+     * FLANGER: rate depth fb mix             VIBRATO: rate depth shape stereo
+     * ENVELOPE: type sense range response reso
+     * RADIO: tuning drift static warp mix    COMPRESSOR: thresh ratio attack release makeup mix
+     * BLUR: blur smear tone mix              DOPPLER: period close path mix */
+    p = fresh(16, "SPRING RAIN");
+    FX(0, "spring", 1, 2.5f, 0.7f, 3500, 0.4f, D, D);
+    FX(1, "multi_tap", 1, 1400, 2, 0.35f, 4500, 0.35f, D);
+
+    p = fresh(17, "GHOST STATION");
+    FX(0, "radio", 1, 900, 0.6f, 0.35f, 0.35f, 0.85f, D);
+    FX(1, "tape_echo", 1, 600, 0.55f, 0.4f, 3000, 0.35f, D);
+    FX(2, "hall", 1, 9, 0.8f, 30, 4000, 0.4f, 0.45f);
+
+    p = fresh(18, "WET PAINT");
+    FX(0, "spectral_blur", 1, 4, 0.4f, 5000, 0.55f, D, D);
+    FX(1, "bloom", 1, 14, 2.5f, 4500, 0.4f, D, D);
+
+    p = fresh(19, "PASSING TRAIN");
+    FX(0, "doppler", 1, 10, 0.7f, 0, 1.f, D, D);
+    FX(1, "hall", 1, 6, 0.7f, 20, 5000, 0.3f, 0.35f);
+
+    p = fresh(20, "ASCENSION");
+    FX(0, "pitch_echo", 1, 450, 1, 0.6f, 6000, 0.4f, D);
+    FX(1, "shimmer", 1, 16, 0.4f, 0, 6500, 0.45f, D);
+
+    p = fresh(21, "JET STREAM");
+    FX(0, "flanger", 1, 0.05f, 0.8f, 0.6f, 0.5f, D, D);
+    FX(1, "ping_pong", 1, 520, 0.45f, 5000, 1.f, 0.35f, D);
+    FX(2, "plate", 1, 5, 20, 8000, 0.35f, D, D);
+
+    p = fresh(22, "SOFT FOCUS");
+    FX(0, "compressor", 1, -28, 6, 20, 400, 8, 1.f);
+    FX(1, "swell", 1, 1.5f, 0.5f, 1.f, D, D, D);
+    FX(2, "vibrato", 1, 0.6f, 0.15f, 1, 0.6f, D, D);
+    FX(3, "bloom", 1, 16, 3, 4000, 0.5f, D, D);
     return added;
 }
 #undef FX

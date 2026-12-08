@@ -279,3 +279,124 @@ const FxDef FX_TREMOLO = {
     .has_tail = 0, .tap_param = -1, .load = 0.05f,
     .create = trem_create, .destroy = trem_destroy, .process = trem_process,
 };
+
+/* ======================= FLANGER ======================= */
+
+typedef struct {
+    float sr;
+    Delay dl, dr;
+    float ph, fl, fr;
+} Flanger;
+
+static void *flanger_create(float sr)
+{
+    Flanger *f = calloc(1, sizeof(Flanger));
+    if (!f) return NULL;
+    if (!delay_init(&f->dl, (int)(0.02f * sr)) || !delay_init(&f->dr, (int)(0.02f * sr))) {
+        delay_free(&f->dl); delay_free(&f->dr); free(f); return NULL;
+    }
+    f->sr = sr;
+    return f;
+}
+static void flanger_destroy(void *st) { Flanger *f = st; delay_free(&f->dl); delay_free(&f->dr); free(f); }
+static void flanger_reset(void *st) { Flanger *f = st; delay_clear(&f->dl); delay_clear(&f->dr); f->fl = f->fr = 0; }
+
+static void flanger_process(void *st, float *l, float *r, int n, const float *v)
+{
+    Flanger *f = st;
+    /* v: rate, depth, feedback (-0.9..0.9), mix */
+    float inc = v[0] / f->sr;
+    float lo = 0.0003f * f->sr, span = v[1] * 0.0075f * f->sr;
+    float fb = v[2];
+    float dry, wet;
+    mix_gains(v[3], &dry, &wet);
+    for (int i = 0; i < n; i++) {
+        f->ph += inc;
+        if (f->ph >= 1.f) f->ph -= 1.f;
+        float ml = 0.5f - 0.5f * cosf(TAU * f->ph), mr = 0.5f - 0.5f * cosf(TAU * (f->ph + 0.25f));
+        float yl = delay_read_cubic(&f->dl, 2.f + lo + span * ml * ml);
+        float yr = delay_read_cubic(&f->dr, 2.f + lo + span * mr * mr);
+        delay_write(&f->dl, soft_clip(l[i] + fb * yl));
+        delay_write(&f->dr, soft_clip(r[i] + fb * yr));
+        l[i] = l[i] * dry + yl * wet * 0.8f;
+        r[i] = r[i] * dry + yr * wet * 0.8f;
+    }
+}
+
+const FxDef FX_FLANGER = {
+    .key = "flanger", .name = "FLANGER", .about = "Jet-plane whoosh and metallic sweeps",
+    .category = CAT_MOD, .nparams = 4,
+    .p = {
+        { "RATE",     0.02f, 3.f, 0.12f, CURVE_EXP, UNIT_HZ },
+        { "DEPTH",    0.f, 1.f, 0.7f, CURVE_LIN, UNIT_PCT },
+        { "FEEDBACK", -0.9f, 0.9f, 0.5f, CURVE_LIN, UNIT_PCT },
+        { "MIX",      0.f, 1.f, 0.5f, CURVE_LIN, UNIT_PCT },
+    },
+    .has_tail = 0, .tap_param = -1, .load = 0.1f,
+    .create = flanger_create, .destroy = flanger_destroy, .process = flanger_process, .reset = flanger_reset,
+};
+
+/* ======================= VIBRATO ======================= */
+
+static const char *const VIB_SHAPES[] = { "SINE", "WANDER" };
+
+typedef struct {
+    float sr;
+    Delay dl, dr;
+    float ph;
+    Wander wl, wr;
+} Vibrato;
+
+static void *vib_create(float sr)
+{
+    Vibrato *v = calloc(1, sizeof(Vibrato));
+    if (!v) return NULL;
+    if (!delay_init(&v->dl, (int)(0.03f * sr)) || !delay_init(&v->dr, (int)(0.03f * sr))) {
+        delay_free(&v->dl); delay_free(&v->dr); free(v); return NULL;
+    }
+    v->sr = sr;
+    wander_init(&v->wl, 0xB1B);
+    wander_init(&v->wr, 0xB1C);
+    return v;
+}
+static void vib_destroy(void *st) { Vibrato *v = st; delay_free(&v->dl); delay_free(&v->dr); free(v); }
+static void vib_reset(void *st) { Vibrato *v = st; delay_clear(&v->dl); delay_clear(&v->dr); }
+
+static void vib_process(void *st, float *l, float *r, int n, const float *p)
+{
+    Vibrato *v = st;
+    /* p: rate, depth, shape, stereo */
+    float inc = p[0] / v->sr;
+    float base = 0.009f * v->sr, depth = p[1] * 0.006f * v->sr;
+    int shape = (int)p[2];
+    float off = p[3] * 0.5f;
+    for (int i = 0; i < n; i++) {
+        delay_write(&v->dl, l[i]);
+        delay_write(&v->dr, r[i]);
+        v->ph += inc;
+        if (v->ph >= 1.f) v->ph -= 1.f;
+        float a, b;
+        if (shape == 1) {
+            a = wander_step(&v->wl, inc * 2.f);
+            b = p[3] > 0.01f ? wander_step(&v->wr, inc * 2.f) : a;
+        } else {
+            a = sinf(TAU * v->ph);
+            b = sinf(TAU * (v->ph + off));
+        }
+        l[i] = delay_read_cubic(&v->dl, base + depth * a);
+        r[i] = delay_read_cubic(&v->dr, base + depth * b);
+    }
+}
+
+const FxDef FX_VIBRATO = {
+    .key = "vibrato", .name = "VIBRATO", .about = "Wavering pitch, from gentle to seasick",
+    .category = CAT_MOD, .nparams = 4,
+    .p = {
+        { "RATE",   0.1f, 10.f, 4.5f, CURVE_EXP, UNIT_HZ },
+        { "DEPTH",  0.f, 1.f, 0.3f, CURVE_LIN, UNIT_PCT },
+        { "SHAPE",  0.f, 1.f, 0.f, CURVE_LIN, UNIT_LABEL, VIB_SHAPES, 2 },
+        { "STEREO", 0.f, 1.f, 0.3f, CURVE_LIN, UNIT_PCT },
+    },
+    .has_tail = 0, .tap_param = -1, .load = 0.08f,
+    .create = vib_create, .destroy = vib_destroy, .process = vib_process, .reset = vib_reset,
+};

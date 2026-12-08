@@ -8,7 +8,7 @@ ifeq ($(shell uname -m),aarch64)
 CFLAGS += -mcpu=cortex-a53
 endif
 
-FX   = fx_registry.c fx_reverb.c fx_delay.c fx_mod.c fx_filter.c fx_texture.c fx_dynamics.c fx_strange.c dsp.c
+FX   = fx_registry.c fx_reverb.c fx_delay.c fx_mod.c fx_filter.c fx_texture.c fx_dynamics.c fx_strange.c fx_spectral.c dsp.c
 CORE = engine.c patch.c $(FX)
 UI   = screen.c draw.c
 SRC  = main.c audio.c log.c $(UI) $(CORE)

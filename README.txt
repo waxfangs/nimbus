@@ -59,27 +59,38 @@ THE EFFECTS
 Reverb      HALL        a deep, softly moving space
             SHIMMER     reverb that climbs into glowing octaves
             PLATE       bright, smooth studio shine
+            BLOOM       a reverb that swells in slowly behind you
+            SPRING      drippy, boingy amp-style spring tank
 Delay       TAPE ECHO   warm repeats on a wobbling tape loop
             REVERSE     plays what you just played backwards
             PING-PONG   echoes that bounce left and right
             BLUR ECHO   echoes that smear and melt into reverb
+            MULTI-TAP   four echoes at once in rhythmic patterns
+            PITCH ECHO  every repeat climbs or falls in pitch
 Modulation  CHORUS      lush three-voice ensemble
             TIDE        slow swells drifting across the stereo
             PHASER      slow, swirling sweeps
             TREMOLO     pulsing volume, from shimmer to throb
+            FLANGER     jet-plane whoosh and metallic sweeps
+            VIBRATO     wavering pitch, from gentle to seasick
 Filter      DRIFT       resonant filter that wanders on its own
             VOWEL       makes the synth sing A, E, I, O, U
+            ENVELOPE    a filter that opens the harder you play
 Texture     TAPE AGE    a worn cassette: wobble, warmth and hiss
             BITCRUSH    crunchy, low-fi digital grit
             VINYL DUST  an old record: crackle, pops and warp
+            RADIO       a distant station fading under static
 Dynamics    SWELL       every note fades in like a bowed string
+            COMPRESSOR  evens out the level for smooth pads
 Strange     FREEZE      X catches the sound and holds it forever
             RESONATOR   four tuned strings ring with your sound
             GRAINS      scatters the sound into a swarm of particles
             RING MOD    metallic, bell-like tones
+            BLUR        smears notes into each other like wet paint
+            DOPPLER     the sound passes by you like a train
 
 PATCHES
-30 patch slots; the first 16 come set up. New starter patches only ever
+30 patch slots; the first 23 come set up. New starter patches only ever
 go into empty slots, so your own saved patches are never overwritten. A * after the patch name means
 you've changed something since loading it. Patches live in patches.txt
 (plain text, safe to back up). Nimbus also remembers exactly where you

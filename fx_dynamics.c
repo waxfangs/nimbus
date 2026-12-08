@@ -64,3 +64,60 @@ const FxDef FX_SWELL = {
     .has_tail = 0, .tap_param = -1, .load = 0.03f,
     .create = swell_create, .destroy = swell_destroy, .process = swell_process, .reset = swell_reset,
 };
+
+/* ======================= COMPRESSOR ======================= */
+/* Evens out the level: quiet parts come up, loud parts are held back, for
+ * smooth sustained pads. MIX below 100% blends in the uncompressed sound. */
+
+typedef struct { float sr, det, gr; } Comp;
+
+static void *comp_create(float sr)
+{
+    Comp *c = calloc(1, sizeof(Comp));
+    if (!c) return NULL;
+    c->sr = sr;
+    return c;
+}
+static void comp_destroy(void *st) { free(st); }
+static void comp_reset(void *st) { Comp *c = st; c->det = c->gr = 0; }
+
+static void comp_process(void *st, float *l, float *r, int n, const float *v)
+{
+    Comp *c = st;
+    /* v: threshold db, ratio, attack ms, release ms, makeup db, mix */
+    float thr = v[0], slope = 1.f - 1.f / v[1], knee = 6.f;
+    float at = 1.f - expf(-1.f / (v[2] * 0.001f * c->sr));
+    float rt = 1.f - expf(-1.f / (v[3] * 0.001f * c->sr));
+    float det_rel = 1.f - expf(-1.f / (0.03f * c->sr));
+    float makeup = db_to_gain(v[4]);
+    float dry, wet;
+    mix_gains(v[5], &dry, &wet);
+    for (int i = 0; i < n; i++) {
+        float x = fmaxf(fabsf(l[i]), fabsf(r[i]));
+        c->det = x > c->det ? x : c->det + (x - c->det) * det_rel;
+        float db = 20.f * log10f(c->det + 1e-6f);
+        float over = db - thr, want;
+        if (over <= -knee * 0.5f) want = 0.f;
+        else if (over >= knee * 0.5f) want = over * slope;
+        else { float t = over + knee * 0.5f; want = slope * t * t / (2.f * knee); }
+        c->gr += (want - c->gr) * (want > c->gr ? at : rt);
+        float g = db_to_gain(-c->gr) * makeup;
+        l[i] = l[i] * dry + soft_clip(l[i] * g) * wet;   /* never louder than full scale */
+        r[i] = r[i] * dry + soft_clip(r[i] * g) * wet;
+    }
+}
+
+const FxDef FX_COMPRESSOR = {
+    .key = "compressor", .name = "COMPRESSOR", .about = "Evens out the level for smooth pads",
+    .category = CAT_DYNAMICS, .nparams = 6,
+    .p = {
+        { "THRESH",  -40.f, 0.f, -20.f, CURVE_LIN, UNIT_DB },
+        { "RATIO",   1.f, 20.f, 4.f, CURVE_EXP, UNIT_INT },
+        { "ATTACK",  1.f, 100.f, 15.f, CURVE_EXP, UNIT_MS },
+        { "RELEASE", 30.f, 2000.f, 250.f, CURVE_EXP, UNIT_MS },
+        { "MAKEUP",  0.f, 12.f, 6.f, CURVE_LIN, UNIT_DB },
+        { "MIX",     0.f, 1.f, 1.f, CURVE_LIN, UNIT_PCT },
+    },
+    .has_tail = 0, .tap_param = -1, .load = 0.06f,
+    .create = comp_create, .destroy = comp_destroy, .process = comp_process, .reset = comp_reset,
+};

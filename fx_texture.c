@@ -240,3 +240,92 @@ const FxDef FX_VINYL = {
     .has_tail = 0, .tap_param = -1, .load = 0.08f,
     .create = vinyl_create, .destroy = vinyl_destroy, .process = vinyl_process, .reset = vinyl_reset,
 };
+
+/* ======================= HAUNTED RADIO ======================= */
+/* A distant AM station: thin, wobbling, fading in and out under static. */
+
+typedef struct {
+    float sr;
+    Delay d;
+    Svf b1, b2, nb;
+    Wander warp, fade, tune;
+    Rng rng;
+    float gain_s, click;
+    int count;
+} Radio;
+
+static void *radio_create(float sr)
+{
+    Radio *r = calloc(1, sizeof(Radio));
+    if (!r) return NULL;
+    if (!delay_init(&r->d, (int)(0.02f * sr))) { free(r); return NULL; }
+    r->sr = sr;
+    wander_init(&r->warp, 0x4AD10);
+    wander_init(&r->fade, 0xFADE);
+    wander_init(&r->tune, 0x7E7E);
+    rng_seed(&r->rng, 0x57A71C);
+    r->gain_s = 1.f;
+    svf_set(&r->b1, 1000.f, 0.5f, sr);
+    svf_set(&r->b2, 1000.f, 0.5f, sr);
+    svf_set(&r->nb, 2200.f, 0.3f, sr);
+    return r;
+}
+static void radio_destroy(void *st) { Radio *r = st; delay_free(&r->d); free(r); }
+static void radio_reset(void *st)
+{
+    Radio *r = st;
+    delay_clear(&r->d);
+    r->b1.ic1 = r->b1.ic2 = r->b2.ic1 = r->b2.ic2 = r->nb.ic1 = r->nb.ic2 = 0;
+}
+
+static void radio_process(void *st, float *l, float *rr, int n, const float *v)
+{
+    Radio *r = st;
+    /* v: tuning hz, drift, static, warp, mix */
+    float sr = r->sr;
+    float drift = v[1], stat = v[2], warp = v[3] * 0.0022f * sr;
+    float smooth = onepole_coef(4.f, sr);
+    float dry, wet;
+    mix_gains(v[4], &dry, &wet);
+    for (int i = 0; i < n; i++) {
+        float x = (l[i] + rr[i]) * 0.5f;
+        delay_write(&r->d, x);
+        float y = delay_read(&r->d, 0.008f * sr + wander_step(&r->warp, 0.35f / sr) * warp);
+        if ((r->count++ & 15) == 0) {   /* the dial slips a little */
+            float hz = v[0] * exp2f(drift * 0.35f * wander_step(&r->tune, 16.f * 0.05f / sr));
+            svf_set(&r->b1, hz, 0.45f, sr);
+            svf_set(&r->b2, hz * 1.3f, 0.45f, sr);
+        }
+        float bp1, bp2;
+        svf_tick(&r->b1, y, &bp1, NULL);
+        svf_tick(&r->b2, bp1 * r->b1.k * 2.f, &bp2, NULL);
+        float voice = soft_clip(bp2 * r->b2.k * 4.f);
+        /* the station fades in and out, and the static rises when it does */
+        float f = 0.5f + 0.5f * wander_step(&r->fade, 0.12f / sr);
+        float target = 1.f - drift * 0.85f * f * f;
+        r->gain_s += (target - r->gain_s) * smooth;
+        float nbp;
+        svf_tick(&r->nb, rng_bi(&r->rng), &nbp, NULL);
+        if (rng_f(&r->rng) < stat * 0.0015f) r->click = 0.2f * stat;
+        float clk = r->click * rng_bi(&r->rng);
+        r->click *= 0.6f;
+        float noise = nbp * r->nb.k * stat * (0.05f + 0.25f * (1.f - r->gain_s)) + clk;
+        float out = voice * r->gain_s + noise;
+        l[i] = l[i] * dry + out * wet;
+        rr[i] = rr[i] * dry + out * wet;
+    }
+}
+
+const FxDef FX_RADIO = {
+    .key = "radio", .name = "RADIO", .about = "A distant station fading under static",
+    .category = CAT_TEXTURE, .nparams = 5,
+    .p = {
+        { "TUNING", 400.f, 2500.f, 1000.f, CURVE_EXP, UNIT_HZ },
+        { "DRIFT",  0.f, 1.f, 0.5f, CURVE_LIN, UNIT_PCT },
+        { "STATIC", 0.f, 1.f, 0.35f, CURVE_LIN, UNIT_PCT },
+        { "WARP",   0.f, 1.f, 0.3f, CURVE_LIN, UNIT_PCT },
+        { "MIX",    0.f, 1.f, 0.8f, CURVE_LIN, UNIT_PCT },
+    },
+    .has_tail = 0, .tap_param = -1, .load = 0.1f,
+    .create = radio_create, .destroy = radio_destroy, .process = radio_process, .reset = radio_reset,
+};
