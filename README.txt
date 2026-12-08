@@ -1,4 +1,4 @@
-NIMBUS
+TACKLEBOX
 
 A pocket effects box for the TrimUI Brick. Your synth goes in through a
 USB-C audio adapter, through a chain of up to six effects made for ambient,
@@ -6,7 +6,7 @@ drone and meditative music, and out to headphones or a speaker.
 
 CONNECTING
 Plug the USB-C audio adapter into the Brick. Synth out -> the adapter's
-input (pink). Headphones or speaker -> the adapter's output. Launch Nimbus.
+input (pink). Headphones or speaker -> the adapter's output. Launch Tacklebox.
 The adapter can also be plugged in after launch. Start with the synth's
 volume low-ish and use L2 / R2 (input trim) so the IN meter stays out of
 the amber.
@@ -17,12 +17,31 @@ slot 1, 2 ... 6 to OUT, so the order matters: a reverb after a delay sounds
 different from a delay after a reverb. Effects you switch off ring out
 naturally instead of cutting dead.
 
+THE LAKE
+The screen is a lake. Your sound comes off the rod (IN), runs down the line
+through six hooks (the slots) and ends at the fish (OUT); little lights
+travel along the line when sound is passing. Each kind of effect is its own
+lure: bobbers are reverbs, spoons are delays, flies are modulation, minnow
+plugs are filters, soft worms are textures, poppers are dynamics and the
+glowing angler lights are the strange ones. A lure that's on glows and
+ripples the water; one that's off hangs dull. The open tackle box below
+holds the chosen lure's settings, the tackle tray is where you pick a new
+one, and your patches are kept in the catch log.
+The sky drifts slowly from dawn through day, golden hour and dusk to a
+starry night with fireflies, and round again, about twenty minutes a turn.
+
+COMING FROM NIMBUS
+Tacklebox is the new name for Nimbus. On its first launch it copies your
+patches and settings across from the old nimbus folder, so everything is
+where you left it. Once it's working you can delete Nimbus.sh,
+Nimbus.sh.keys and the nimbus folder from roms/ports.
+
 CONTROLS
 Pick an effect in the chain, then decide what to do with it.
 
 In the chain
 Left / Right        choose a slot
-A                   slot menu: SETTINGS, CHANGE EFFECT, MOVE, ON/OFF, REMOVE
+A                   lure menu: SETTINGS, CHANGE LURE, MOVE, ON/OFF, REMOVE
                     (on an empty slot, A goes straight to the effect list)
 B                   effect on / off (tails ring out)
 Down                adjust its settings
@@ -115,10 +134,10 @@ effects in a sensible order, levelled like the presets. Press X again for
 another; Y saves one you like. Until saved it shows as NEW at the top.
 
 If you had saved your own patches into slots 1-30 in an earlier version,
-they were moved up to 31 and beyond (Nimbus tells you where when it starts)
+they were moved up to 31 and beyond (Tacklebox tells you where when it starts)
 and the presets took their place. Nothing of yours is deleted.
 
-Patches live in patches.txt (plain text, safe to back up). Nimbus also
+Patches live in patches.txt (plain text, safe to back up). Tacklebox also
 remembers exactly where you left off in state.txt.
 
 SETTINGS
@@ -127,7 +146,7 @@ The battery level shows at the top right (+ while charging, amber when low).
 
 OUTPUT
 Select + Y switches between the adapter's headphone jack and the Brick's
-speaker. Nimbus remembers the choice. If the adapter is unplugged it falls
+speaker. Tacklebox remembers the choice. If the adapter is unplugged it falls
 back to the speaker, and goes back to the adapter when it returns.
 
-If something's wrong, send nimbus-log.txt from this folder.
+If something's wrong, send tacklebox-log.txt from this folder.

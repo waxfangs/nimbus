@@ -1,4 +1,4 @@
-/* Nimbus - dynamics: SWELL */
+/* Tacklebox - dynamics: SWELL */
 #include <stdlib.h>
 #include "fx.h"
 #include "dsp.h"

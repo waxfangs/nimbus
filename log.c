@@ -1,4 +1,4 @@
-/* Nimbus - log file */
+/* Tacklebox - log file */
 #include <stdio.h>
 #include <stdarg.h>
 #include <unistd.h>

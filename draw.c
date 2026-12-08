@@ -1,4 +1,4 @@
-/* Nimbus - software drawing */
+/* Tacklebox - software drawing */
 #include <math.h>
 #include <string.h>
 #include "draw.h"
@@ -13,7 +13,10 @@ static inline int clampi(int v, int a, int b) { return v < a ? a : v > b ? b : v
 static inline void put(int x, int y, Col c, float a)
 {
     if ((unsigned)x >= SCR_W || (unsigned)y >= SCR_H || a <= 0.f) return;
-    if (a > 1.f) a = 1.f;
+    if (a >= 1.f) {   /* solid: no blending needed */
+        px[y * SCR_W + x] = 0xFF000000u | ((uint32_t)clampi((int)c.r, 0, 255) << 16) | ((uint32_t)clampi((int)c.g, 0, 255) << 8) | (uint32_t)clampi((int)c.b, 0, 255);
+        return;
+    }
     uint32_t p = px[y * SCR_W + x];
     float r = (float)((p >> 16) & 255), g = (float)((p >> 8) & 255), b = (float)(p & 255);
     r += (c.r - r) * a; g += (c.g - g) * a; b += (c.b - b) * a;
@@ -68,7 +71,7 @@ void dr_round_line(int x, int y, int w, int h, int r, Col c, float a)
 {
     for (int j = y; j < y + h; j++)
         for (int i = x; i < x + w; i++) {
-            if (j > y + r && j < y + h - r - 1 && i > x && i < x + w - 1) continue;
+            if (j > y + r && j < y + h - r - 1 && i > x && i < x + w - 1) { i = x + w - 2; continue; }
             float o = round_cov(i, j, x, y, w, h, r), in = round_cov(i, j, x + 1, y + 1, w - 2, h - 2, r > 1 ? r - 1 : 1);
             float cov = o - in;
             if (cov > 0.f) put(i, j, c, a * cov);
@@ -248,4 +251,64 @@ void dr_brightness(float k)
         uint32_t p = px[i];
         px[i] = 0xFF000000u | ((uint32_t)lut[(p >> 16) & 255] << 16) | ((uint32_t)lut[(p >> 8) & 255] << 8) | lut[p & 255];
     }
+}
+
+/* ---------- shapes ---------- */
+
+void dr_px(int x, int y, Col c, float a) { put(x, y, c, a); }
+
+void dr_line(float x0, float y0, float x1, float y1, Col c, float a, float w)
+{
+    /* one pass over the bounding box, coverage from the distance to the segment */
+    float r = w * 0.5f, dx = x1 - x0, dy = y1 - y0, l2 = dx * dx + dy * dy;
+    int minx = (int)floorf(fminf(x0, x1) - r - 1), maxx = (int)ceilf(fmaxf(x0, x1) + r + 1);
+    int miny = (int)floorf(fminf(y0, y1) - r - 1), maxy = (int)ceilf(fmaxf(y0, y1) + r + 1);
+    if (minx < 0) minx = 0;
+    if (miny < 0) miny = 0;
+    if (maxx > SCR_W - 1) maxx = SCR_W - 1;
+    if (maxy > SCR_H - 1) maxy = SCR_H - 1;
+    float rr = r < 0.5f ? 0.5f : r;
+    for (int y = miny; y <= maxy; y++)
+        for (int x = minx; x <= maxx; x++) {
+            float px = (float)x + .5f - x0, py = (float)y + .5f - y0;
+            float t = l2 > 0 ? (px * dx + py * dy) / l2 : 0;
+            if (t < 0) t = 0;
+            if (t > 1) t = 1;
+            float ex = px - dx * t, ey = py - dy * t, d = sqrtf(ex * ex + ey * ey);
+            float cov = rr + 0.5f - d;
+            if (cov <= 0) continue;
+            if (cov > 1) cov = 1;
+            if (r < 0.5f) cov *= r * 2.f;
+            put(x, y, c, a * cov);
+        }
+}
+
+void dr_tri(float x0, float y0, float x1, float y1, float x2, float y2, Col c, float a)
+{
+    int minx = (int)fminf(x0, fminf(x1, x2)), maxx = (int)fmaxf(x0, fmaxf(x1, x2)) + 1;
+    int miny = (int)fminf(y0, fminf(y1, y2)), maxy = (int)fmaxf(y0, fmaxf(y1, y2)) + 1;
+    for (int y = miny; y <= maxy; y++)
+        for (int x = minx; x <= maxx; x++) {
+            float X = (float)x + .5f, Y = (float)y + .5f;
+            float d1 = (X - x1) * (y0 - y1) - (x0 - x1) * (Y - y1);
+            float d2 = (X - x2) * (y1 - y2) - (x1 - x2) * (Y - y2);
+            float d3 = (X - x0) * (y2 - y0) - (x2 - x0) * (Y - y0);
+            if (!((d1 < 0 || d2 < 0 || d3 < 0) && (d1 > 0 || d2 > 0 || d3 > 0))) put(x, y, c, a);
+        }
+}
+
+void dr_ellipse(float cx, float cy, float rx, float ry, Col c, float a)
+{
+    for (int y = (int)(cy - ry - 1); y <= (int)(cy + ry + 1); y++)
+        for (int x = (int)(cx - rx - 1); x <= (int)(cx + rx + 1); x++) {
+            float dx = ((float)x + .5f - cx) / rx, dy = ((float)y + .5f - cy) / ry, d = sqrtf(dx * dx + dy * dy);
+            float e = (1.f - d) * fminf(rx, ry);
+            if (e > 0) put(x, y, c, a * fminf(1.f, e + 0.5f));
+        }
+}
+
+void dr_ellipse_line(float cx, float cy, float rx, float ry, Col c, float a)
+{
+    int n = (int)(rx * 6) + 24;
+    for (int i = 0; i < n; i++) { float t = (float)i * 6.2832f / (float)n; put((int)(cx + rx * cosf(t)), (int)(cy + ry * sinf(t)), c, a); }
 }

@@ -1,4 +1,4 @@
-/* Nimbus - the effect chain */
+/* Tacklebox - the effect chain */
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>

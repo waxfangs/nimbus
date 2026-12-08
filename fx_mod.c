@@ -1,4 +1,4 @@
-/* Nimbus - modulation: CHORUS and TIDE */
+/* Tacklebox - modulation: CHORUS and TIDE */
 #include <stdlib.h>
 #include "fx.h"
 #include "dsp.h"

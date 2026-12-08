@@ -1,6 +1,6 @@
-/* Nimbus - Surprise me: a random but musical chain, levelled like the presets */
-#ifndef NIMBUS_SURPRISE_H
-#define NIMBUS_SURPRISE_H
+/* Tacklebox - Surprise me: a random but musical chain, levelled like the presets */
+#ifndef TACKLEBOX_SURPRISE_H
+#define TACKLEBOX_SURPRISE_H
 #include <stdio.h>
 #include "engine.h"
 

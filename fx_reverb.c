@@ -1,4 +1,4 @@
-/* Nimbus - reverbs: HALL and SHIMMER.
+/* Tacklebox - reverbs: HALL and SHIMMER.
  * Both share one 8-line feedback delay network with input diffusion,
  * slowly modulated lines (so long tails never ring metallic) and damping. */
 #include <stdlib.h>

@@ -1,4 +1,4 @@
-/* Nimbus - strange: FREEZE and RESONATOR */
+/* Tacklebox - strange: FREEZE and RESONATOR */
 #include <stdlib.h>
 #include "fx.h"
 #include "dsp.h"

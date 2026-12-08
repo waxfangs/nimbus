@@ -1,4 +1,4 @@
-/* Nimbus - spectral: SMEAR (spectral blur)
+/* Tacklebox - spectral: SMEAR (spectral blur)
  * The sound is split into 512 frequency bands many times a second; each band's
  * loudness is smoothed over time (and across neighbouring bands), so notes
  * smear and bleed into one another like wet paint. */

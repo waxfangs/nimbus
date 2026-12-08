@@ -14,14 +14,14 @@ UI   = screen.c draw.c
 SRC  = main.c audio.c log.c battery.c surprise.c $(UI) $(CORE)
 HDR  = $(wildcard *.h)
 
-nimbus: $(SRC) $(HDR)
+tacklebox: $(SRC) $(HDR)
 > $(CC) $(CFLAGS) $(SDL_CFLAGS) -o $@ $(SRC) $(SDL_LIBS) -lm
 
-port: nimbus
-> rm -rf dist && mkdir -p dist/ports/nimbus
-> cp Nimbus.sh Nimbus.sh.keys dist/ports/
-> cp nimbus controls.cfg README.txt dist/ports/nimbus/
-> chmod +x dist/ports/Nimbus.sh dist/ports/nimbus/nimbus
+port: tacklebox
+> rm -rf dist && mkdir -p dist/ports/tacklebox
+> cp Tacklebox.sh Tacklebox.sh.keys dist/ports/
+> cp tacklebox controls.cfg README.txt dist/ports/tacklebox/
+> chmod +x dist/ports/Tacklebox.sh dist/ports/tacklebox/tacklebox
 
 # PC-only checks: every effect, the chain, and screen images
 test: $(CORE) $(HDR) test/fxtest.c test/enginetest.c
@@ -32,6 +32,6 @@ shots: $(CORE) $(UI) $(HDR) test/shot.c
 > mkdir -p shots && $(CC) $(CFLAGS) -o shot test/shot.c $(UI) $(CORE) -lm && ./shot
 
 clean:
-> rm -rf nimbus dist fxtest enginetest shot shots
+> rm -rf tacklebox dist fxtest enginetest shot shots
 
 .PHONY: port test shots clean

@@ -1,4 +1,4 @@
-/* Nimbus - offline effect test: runs every effect at default, minimum, maximum and
+/* Tacklebox - offline effect test: runs every effect at default, minimum, maximum and
  * random settings, checking for NaN/Inf, runaway levels and CPU cost.
  * Build and run on a PC:  make test */
 #include <stdio.h>
@@ -71,7 +71,7 @@ int main(void)
     dsp_denormals_off();
     int fails = 0;
     float knob[FX_MAXP];
-    printf("Nimbus effect test (%d effects)\n", fx_count());
+    printf("Tacklebox effect test (%d effects)\n", fx_count());
     for (int i = 0; i < fx_count(); i++) {
         const FxDef *d = fx_get(i);
         for (int p = 0; p < d->nparams; p++) knob[p] = fx_param_default_knob(&d->p[p]);

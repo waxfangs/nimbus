@@ -1,4 +1,4 @@
-/* Nimbus - delays: TAPE ECHO and REVERSE */
+/* Tacklebox - delays: TAPE ECHO and REVERSE */
 #include <stdlib.h>
 #include "fx.h"
 #include "dsp.h"

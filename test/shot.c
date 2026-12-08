@@ -1,4 +1,4 @@
-/* Nimbus - renders screens to PPM files so the layout can be checked on a PC.
+/* Tacklebox - renders screens to PPM files so the layout can be checked on a PC.
  * make shots  (writes PPM images into the shots folder) */
 #include <stdio.h>
 #include <stdlib.h>
@@ -32,8 +32,8 @@ static void save(const char *name, const uint32_t *fb)
 int main(void)
 {
     engine_init(48000);
-    remove("/tmp/nimbus-shot-patches.txt");
-    patch_init("/tmp/nimbus-shot-patches.txt");
+    remove("/tmp/tacklebox-shot-patches.txt");
+    patch_init("/tmp/tacklebox-shot-patches.txt");
     engine_load(patch_get(0)->slot);
     screen_init();
     uint32_t *fb = malloc(SCR_W * SCR_H * 4);
@@ -84,6 +84,12 @@ int main(void)
     u.scratch = 0; u.battery = 76;
     u.mode = M_CHAIN; u.help = 1;
     screen_draw(fb, &u); save("10-help", fb);
+    u.help = 0; u.mode = M_PICKER; u.pick_cat = CAT_STRANGE; u.pick_item = 9;
+    screen_draw(fb, &u); save("14-picker-scroll", fb);
+    u.mode = M_CHAIN; u.sel_slot = 1;
+    static const double PH[5] = { 0.02, 0.3, 0.55, 0.68, 0.85 };
+    static const char *PN[5] = { "15-dawn", "16-day", "17-golden", "18-dusk", "19-night" };
+    for (int k = 0; k < 5; k++) { u.t = PH[k] * 1200.0; screen_draw(fb, &u); save(PN[k], fb); }
     free(fb);
     return 0;
 }

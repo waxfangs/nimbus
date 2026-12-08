@@ -1,6 +1,6 @@
-/* Nimbus - what's on the screen */
-#ifndef NIMBUS_SCREEN_H
-#define NIMBUS_SCREEN_H
+/* Tacklebox - what's on the screen */
+#ifndef TACKLEBOX_SCREEN_H
+#define TACKLEBOX_SCREEN_H
 #include <stdint.h>
 #include "engine.h"
 #include "audio.h"

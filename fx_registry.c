@@ -1,4 +1,4 @@
-/* Nimbus - the list of effects, and parameter mapping/formatting */
+/* Tacklebox - the list of effects, and parameter mapping/formatting */
 #include <stdio.h>
 #include <string.h>
 #include <math.h>

@@ -1,13 +1,13 @@
-/* Nimbus - sound in and out through SDL.
+/* Tacklebox - sound in and out through SDL.
  * The capture device fills a small ring buffer; the playback callback takes from
  * it, runs the effect chain and plays the result. Devices are re-tried if they
  * are missing or unplugged, so the adapter can be connected after launch.
  *
- * Outputs: with SDL's ALSA driver, Nimbus reads the sound cards itself
+ * Outputs: with SDL's ALSA driver, Tacklebox reads the sound cards itself
  * (/proc/asound/cards) so it can pick the USB adapter or the Brick's own
  * speaker by card, whatever SDL calls them. Other drivers use SDL's list. */
-#ifndef NIMBUS_AUDIO_H
-#define NIMBUS_AUDIO_H
+#ifndef TACKLEBOX_AUDIO_H
+#define TACKLEBOX_AUDIO_H
 
 typedef struct {
     int rate;               /* 48000 */

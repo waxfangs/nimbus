@@ -1,4 +1,4 @@
-/* Nimbus - filters: DRIFT (a resonant filter whose cutoff wanders on its own) */
+/* Tacklebox - filters: DRIFT (a resonant filter whose cutoff wanders on its own) */
 #include <stdlib.h>
 #include "fx.h"
 #include "dsp.h"

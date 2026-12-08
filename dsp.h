@@ -1,8 +1,8 @@
-/* Nimbus - small DSP building blocks shared by every effect.
+/* Tacklebox - small DSP building blocks shared by every effect.
  * Everything here is allocation-free except delay_init/delay_free, which are
  * only ever called from the main thread (when an effect is created). */
-#ifndef NIMBUS_DSP_H
-#define NIMBUS_DSP_H
+#ifndef TACKLEBOX_DSP_H
+#define TACKLEBOX_DSP_H
 #include <math.h>
 #include <stdint.h>
 #include <string.h>

@@ -1,6 +1,6 @@
-/* Nimbus - software drawing into a 512x384 ARGB framebuffer (shown 2x on the Brick) */
-#ifndef NIMBUS_DRAW_H
-#define NIMBUS_DRAW_H
+/* Tacklebox - software drawing into a 512x384 ARGB framebuffer (shown 2x on the Brick) */
+#ifndef TACKLEBOX_DRAW_H
+#define TACKLEBOX_DRAW_H
 #include <stdint.h>
 
 #define SCR_W 512
@@ -36,5 +36,10 @@ int  dr_text_w(const char *s, int scale);
 void dr_text_c(int cx, int y, const char *s, int scale, Col c, float a);
 void dr_text_r(int rx, int y, const char *s, int scale, Col c, float a);
 void dr_brightness(float k);   /* final pass over the whole frame */
+void dr_line(float x0, float y0, float x1, float y1, Col c, float a, float w);
+void dr_tri(float x0, float y0, float x1, float y1, float x2, float y2, Col c, float a);
+void dr_ellipse(float cx, float cy, float rx, float ry, Col c, float a);
+void dr_ellipse_line(float cx, float cy, float rx, float ry, Col c, float a);
+void dr_px(int x, int y, Col c, float a);
 
 #endif

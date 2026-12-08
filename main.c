@@ -1,4 +1,4 @@
-/* Nimbus - a portable effects box for the TrimUI Brick.
+/* Tacklebox - a portable effects box for the TrimUI Brick.
  * Synth in through a USB-C audio adapter, six chainable effects, out to
  * headphones or a speaker. This file is the shell: settings, buttons, screen. */
 #include <SDL.h>
@@ -16,7 +16,7 @@
 #include "surprise.h"
 #include "battery.h"
 
-#define VERSION "0.9"
+#define VERSION "1.0"
 
 enum { B_UP, B_DOWN, B_LEFT, B_RIGHT, B_A, B_B, B_X, B_Y,
        B_L1, B_R1, B_L2, B_R2, B_START, B_SELECT, B_MENU, B_COUNT };
@@ -654,8 +654,8 @@ int main(int argc, char **argv)
     signal(SIGTERM, on_signal);
     signal(SIGINT, on_signal);
     setvbuf(stdout, NULL, _IOLBF, 0);
-    nlog_open("nimbus-log.txt");
-    nlog("Nimbus %s", VERSION);
+    nlog_open("tacklebox-log.txt");
+    nlog("Tacklebox %s", VERSION);
 
     load_config();
     if (strcmp(audio_driver, "auto") != 0) setenv("SDL_AUDIODRIVER", audio_driver, 1);
@@ -666,9 +666,9 @@ int main(int argc, char **argv)
     perf0 = SDL_GetPerformanceCounter();
     SDL_GameControllerAddMappingsFromFile("gamecontrollerdb.txt");
 
-    SDL_Window *win = SDL_CreateWindow("Nimbus", SDL_WINDOWPOS_UNDEFINED, SDL_WINDOWPOS_UNDEFINED,
+    SDL_Window *win = SDL_CreateWindow("Tacklebox", SDL_WINDOWPOS_UNDEFINED, SDL_WINDOWPOS_UNDEFINED,
                                        1024, 768, SDL_WINDOW_FULLSCREEN_DESKTOP);
-    if (!win) win = SDL_CreateWindow("Nimbus", 0, 0, 1024, 768, 0);
+    if (!win) win = SDL_CreateWindow("Tacklebox", 0, 0, 1024, 768, 0);
     if (!win) { nlog("window failed: %s", SDL_GetError()); return 1; }
     SDL_ShowCursor(SDL_DISABLE);
     SDL_Renderer *ren = SDL_CreateRenderer(win, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);

@@ -1,7 +1,7 @@
-/* Nimbus - a log file that is written out line by line (nimbus-log.txt),
+/* Tacklebox - a log file that is written out line by line (tacklebox-log.txt),
  * so it is complete even if the Brick is switched off without quitting. */
-#ifndef NIMBUS_LOG_H
-#define NIMBUS_LOG_H
+#ifndef TACKLEBOX_LOG_H
+#define TACKLEBOX_LOG_H
 
 void nlog_open(const char *path);
 void nlog(const char *fmt, ...) __attribute__((format(printf, 1, 2)));

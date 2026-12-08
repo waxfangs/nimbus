@@ -1,4 +1,4 @@
-/* Nimbus - texture: TAPE AGE (a worn cassette: wow, flutter, saturation, hiss, dropouts) */
+/* Tacklebox - texture: TAPE AGE (a worn cassette: wow, flutter, saturation, hiss, dropouts) */
 #include <stdlib.h>
 #include "fx.h"
 #include "dsp.h"
