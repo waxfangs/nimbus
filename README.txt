@@ -46,7 +46,8 @@ Anywhere
 L2 / R2             input trim
 Start               mute / unmute
 Select + L1 / R1    previous / next patch
-Select + X          patch list: A load, Y save here (press twice), B back
+Select + X          patch list: A load, Y save here (and name it),
+                    X surprise me, Select + Y rename, B back
 Select + A          save over the current patch (press twice)
 Select + L2 / R2    output level
 Select + B          input: auto / stereo / left / right / mono
@@ -87,6 +88,7 @@ Texture     TAPE AGE    a worn cassette: wobble, warmth and hiss
             WARMTH      gentle tube saturation: round and thick
 Dynamics    SWELL       every note fades in like a bowed string
             COMPRESSOR  evens out the level for smooth pads
+            GATE        silences hiss between notes (put it first)
 Strange     FREEZE      X catches the sound and holds it forever
             RESONATOR   four tuned strings ring with your sound
             GRAINS      scatters the sound into a swarm of particles
@@ -104,6 +106,14 @@ three or four effects, all levelled to the same loudness so switching
 doesn't jump in volume. Slots 31-100 are yours. A * after the patch name
 means you've changed something since loading it.
 
+Saving: in the patch list pick a slot and press Y. A keyboard opens with a
+name ready: the D-pad moves, A types, B deletes, Start (or DONE) saves,
+Y cancels. Select + Y on a saved patch renames it.
+
+Surprise me: press X in the patch list for a random chain of three or four
+effects in a sensible order, levelled like the presets. Press X again for
+another; Y saves one you like. Until saved it shows as NEW at the top.
+
 If you had saved your own patches into slots 1-30 in an earlier version,
 they were moved up to 31 and beyond (Nimbus tells you where when it starts)
 and the presets took their place. Nothing of yours is deleted.
@@ -113,6 +123,7 @@ remembers exactly where you left off in state.txt.
 
 SETTINGS
 controls.cfg: buffer size (lower = less delay), audio devices, buttons.
+The battery level shows at the top right (+ while charging, amber when low).
 
 OUTPUT
 Select + Y switches between the adapter's headphone jack and the Brick's

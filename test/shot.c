@@ -50,6 +50,7 @@ int main(void)
     snprintf(u.a.in_name, sizeof(u.a.in_name), "USB Audio Device, USB Audio");
     snprintf(u.a.driver, sizeof(u.a.driver), "alsa");
     u.brightness = 2;
+    u.battery = 76; u.charging = 0;
     u.sel_slot = 2; u.sel_param = 1;
     u.mode = M_CHAIN;
     screen_draw(fb, &u); save("1-chain", fb);
@@ -74,6 +75,13 @@ int main(void)
     screen_draw(fb, &u); save("8-picker", fb);
     u.mode = M_PATCHES; u.patch_sel = 34;
     screen_draw(fb, &u); save("9-patches", fb);
+    u.mode = M_NAME; u.name_title = "SAVE TO 34 (REPLACES SLOW WAH)"; u.name_text = "MISTY HARB"; u.key_row = 1; u.key_col = 4;
+    screen_draw(fb, &u); save("11-name", fb);
+    u.key_row = 4; u.key_col = 8;
+    screen_draw(fb, &u); save("12-name-done", fb);
+    u.mode = M_CHAIN; u.scratch = 1; u.patch_name = "AMBER LANTERN"; u.battery = 12;
+    screen_draw(fb, &u); save("13-surprise", fb);
+    u.scratch = 0; u.battery = 76;
     u.mode = M_CHAIN; u.help = 1;
     screen_draw(fb, &u); save("10-help", fb);
     free(fb);

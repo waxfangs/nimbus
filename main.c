@@ -13,8 +13,10 @@
 #include "patch.h"
 #include "screen.h"
 #include "log.h"
+#include "surprise.h"
+#include "battery.h"
 
-#define VERSION "0.8"
+#define VERSION "0.9"
 
 enum { B_UP, B_DOWN, B_LEFT, B_RIGHT, B_A, B_B, B_X, B_Y,
        B_L1, B_R1, B_L2, B_R2, B_START, B_SELECT, B_MENU, B_COUNT };
@@ -43,8 +45,18 @@ static int sel_slot, sel_param_of[NSLOTS];
 static int mode = M_CHAIN;
 static int menu_sel, remove_confirm, move_from;
 static int pick_cat, pick_item;
-static int patch_sel, patch_confirm;
-static double patch_confirm_until, save_confirm_until;
+static int patch_sel;
+static double save_confirm_until;
+/* Surprise me: an unsaved chain with its own name */
+static int scratch;
+static char scratch_name[PATCH_NAME];
+/* naming keyboard */
+enum { NAME_SAVE, NAME_RENAME };
+static int name_purpose, name_slot, key_row, key_col;
+static char name_buf[PATCH_NAME], name_title[64];
+/* battery */
+static int battery = -1, charging;
+static double battery_next;
 static int help_on;
 static double select_down_t = -1;
 static int select_used;
@@ -159,6 +171,7 @@ static void load_patch(int i)
     patch_level = p->level_db;
     engine_set_patch_level(patch_level);
     cur_patch = i;
+    scratch = 0;
     memset(sel_param_of, 0, sizeof(sel_param_of));
     say("%02d %s", i + 1, p->name);
     mark_dirty();
@@ -172,16 +185,102 @@ static void step_patch(int dir)
     }
 }
 
-static void save_patch(int i)
+/* save the chain into slot i; name NULL keeps that slot's name (or makes one up) */
+static void save_patch_named(int i, const char *given)
 {
     SlotSpec spec[NSLOTS];
     engine_get(spec);
     const Patch *p = patch_get(i);
     char name[PATCH_NAME] = "";
-    if (i == cur_patch && p->used) snprintf(name, sizeof(name), "%s", p->name);
+    if (given && *given) snprintf(name, sizeof(name), "%s", given);
+    else if (scratch) snprintf(name, sizeof(name), "%s", scratch_name);
+    else if (i == cur_patch && p->used) snprintf(name, sizeof(name), "%s", p->name);
     patch_store(i, spec, name, patch_level);
     cur_patch = i;
+    scratch = 0;
     say("SAVED AS %02d %s", i + 1, patch_get(i)->name);
+    mark_dirty();
+}
+
+static void save_patch(int i) { save_patch_named(i, NULL); }
+
+/* ---------- naming keyboard ---------- */
+
+static void open_naming(int purpose, int slot)
+{
+    name_purpose = purpose;
+    name_slot = slot;
+    const Patch *p = patch_get(slot);
+    name_buf[0] = 0;
+    if (purpose == NAME_RENAME) {
+        snprintf(name_buf, sizeof(name_buf), "%s", p->name);
+        snprintf(name_title, sizeof(name_title), "RENAME %02d", slot + 1);
+    } else {
+        if (scratch) snprintf(name_buf, sizeof(name_buf), "%s", scratch_name);
+        else if (slot == cur_patch && p->used) snprintf(name_buf, sizeof(name_buf), "%s", p->name);
+        else { SlotSpec spec[NSLOTS]; engine_get(spec); patch_auto_name(spec, name_buf, sizeof(name_buf)); }
+        if (p->used && slot != cur_patch) snprintf(name_title, sizeof(name_title), "SAVE TO %02d (REPLACES %.18s)", slot + 1, p->name);
+        else snprintf(name_title, sizeof(name_title), "SAVE TO %02d", slot + 1);
+    }
+    key_row = 0; key_col = 0;
+    mode = M_NAME;
+}
+
+static void naming_done(void)
+{
+    int n = (int)strlen(name_buf);
+    while (n > 0 && name_buf[n - 1] == ' ') name_buf[--n] = 0;   /* no trailing spaces */
+    if (name_purpose == NAME_RENAME) {
+        if (n == 0) { say("A NAME NEEDS AT LEAST ONE LETTER"); return; }
+        patch_rename(name_slot, name_buf);
+        say("RENAMED %02d %s", name_slot + 1, name_buf);
+        mode = M_PATCHES;
+    } else {
+        save_patch_named(name_slot, n ? name_buf : NULL);
+        mode = M_CHAIN;
+    }
+}
+
+static void naming_press(int b)
+{
+    int len = (int)strlen(name_buf);
+    switch (b) {
+    case B_UP:    key_row = (key_row + KB_ROWS - 1) % KB_ROWS; break;
+    case B_DOWN:  key_row = (key_row + 1) % KB_ROWS; break;
+    case B_LEFT:
+        if (key_row == KB_ROWS - 1) { static const int start[3] = { 0, 4, 7 }; key_col = start[(kb_group(key_col) + 2) % 3]; }
+        else key_col = (key_col + KB_COLS - 1) % KB_COLS;
+        break;
+    case B_RIGHT:
+        if (key_row == KB_ROWS - 1) { static const int start[3] = { 0, 4, 7 }; key_col = start[(kb_group(key_col) + 1) % 3]; }
+        else key_col = (key_col + 1) % KB_COLS;
+        break;
+    case B_A:
+        if (key_row < KB_ROWS - 1) {
+            if (len < PATCH_NAME - 1) { name_buf[len] = KB_KEYS[key_row][key_col]; name_buf[len + 1] = 0; }
+        } else switch (kb_group(key_col)) {
+            case 0: if (len < PATCH_NAME - 1 && len > 0) { name_buf[len] = ' '; name_buf[len + 1] = 0; } break;
+            case 1: if (len > 0) name_buf[len - 1] = 0; break;
+            default: naming_done(); break;
+        }
+        break;
+    case B_B:     if (len > 0) name_buf[len - 1] = 0; break;
+    case B_START: naming_done(); break;
+    case B_Y:     mode = M_PATCHES; break;
+    }
+}
+
+static void surprise(void)
+{
+    SlotSpec spec[NSLOTS];
+    float lv;
+    surprise_make(spec, &lv, scratch_name, sizeof(scratch_name), (unsigned)SDL_GetPerformanceCounter(), (float)acfg.rate);
+    engine_load(spec);
+    patch_level = lv;
+    engine_set_patch_level(lv);
+    scratch = 1;
+    memset(sel_param_of, 0, sizeof(sel_param_of));
+    say("SURPRISE: %s  (Y TO SAVE)", scratch_name);
     mark_dirty();
 }
 
@@ -355,10 +454,15 @@ static void press(int b)
         select_used = 1;
         help_on = 0;
         switch (b) {
-        case B_Y: next_output(); break;
+        case B_Y:
+            if (mode == M_PATCHES) {   /* in the patch list, Select + Y renames */
+                if (patch_get(patch_sel)->used) open_naming(NAME_RENAME, patch_sel);
+                else say("NOTHING SAVED THERE TO RENAME");
+            } else next_output();
+            break;
         case B_L1: step_patch(-1); break;
         case B_R1: step_patch(1); break;
-        case B_X: mode = M_PATCHES; patch_sel = cur_patch; patch_confirm = 0; break;
+        case B_X: mode = M_PATCHES; patch_sel = cur_patch; break;
         case B_A:
             if (now < save_confirm_until) { save_patch(cur_patch); save_confirm_until = 0; }
             else { save_confirm_until = now + 2.5; say("SELECT + A AGAIN TO SAVE OVER %02d", cur_patch + 1); }
@@ -380,6 +484,8 @@ static void press(int b)
         }
         return;
     }
+
+    if (mode == M_NAME) { naming_press(b); return; }
 
     /* everywhere: mute and input trim */
     if (b == B_START) { engine_set_mute(!engine_muted()); if (!engine_muted()) say("SOUND ON"); return; }
@@ -450,7 +556,6 @@ static void press(int b)
         break; }
 
     case M_PATCHES:
-        if (b != B_Y) patch_confirm = 0;
         switch (b) {
         case B_UP:   patch_sel = (patch_sel + NPATCHES - 1) % NPATCHES; start_repeat(b, now); break;
         case B_DOWN: patch_sel = (patch_sel + 1) % NPATCHES; start_repeat(b, now); break;
@@ -460,10 +565,8 @@ static void press(int b)
             if (patch_get(patch_sel)->used) { load_patch(patch_sel); mode = M_CHAIN; }
             else say("NOTHING SAVED THERE YET");
             break;
-        case B_Y:
-            if (patch_confirm && now < patch_confirm_until) { save_patch(patch_sel); patch_confirm = 0; mode = M_CHAIN; }
-            else { patch_confirm = 1; patch_confirm_until = now + 2.5; }
-            break;
+        case B_Y: open_naming(NAME_SAVE, patch_sel); break;
+        case B_X: surprise(); break;
         case B_B: mode = M_CHAIN; break;
         }
         break;
@@ -666,8 +769,8 @@ int main(int argc, char **argv)
         if (toast_t > 0) toast_t -= (float)dt;
         repeat_tick(now);
         audio_poll(now);
-        if (held[B_SELECT] && !select_used && select_down_t >= 0 && now - select_down_t > 0.6 && mode != M_PICKER && mode != M_PATCHES) help_on = 1;
-        if (patch_confirm && now > patch_confirm_until) patch_confirm = 0;
+        if (held[B_SELECT] && !select_used && select_down_t >= 0 && now - select_down_t > 0.6 && mode != M_PICKER && mode != M_PATCHES && mode != M_NAME) help_on = 1;
+        if (now >= battery_next) { battery_read(&battery, &charging); battery_next = now + 15.0; }
         if (state_dirty && now > state_save_at) save_state();
 
         SlotSpec spec[NSLOTS];
@@ -683,8 +786,15 @@ int main(int argc, char **argv)
         ui.menu_sel = menu_sel;
         ui.remove_confirm = remove_confirm;
         ui.patch = cur_patch;
-        ui.patch_name = patch_get(cur_patch)->used ? patch_get(cur_patch)->name : "UNSAVED";
-        ui.edited = !patch_same(patch_get(cur_patch), spec);
+        ui.scratch = scratch;
+        ui.patch_name = scratch ? scratch_name : patch_get(cur_patch)->used ? patch_get(cur_patch)->name : "UNSAVED";
+        ui.edited = !scratch && !patch_same(patch_get(cur_patch), spec);
+        ui.battery = battery;
+        ui.charging = charging;
+        ui.name_text = name_buf;
+        ui.name_title = name_title;
+        ui.key_row = key_row;
+        ui.key_col = key_col;
         engine_meters(&ui.m);
         audio_status(&ui.a);
         {
@@ -703,7 +813,7 @@ int main(int argc, char **argv)
         ui.toast = toast;
         ui.toast_a = toast_t > 0.6f ? 1.f : (toast_t > 0 ? toast_t / 0.6f : 0);
         ui.pick_cat = pick_cat; ui.pick_item = pick_item;
-        ui.patch_sel = patch_sel; ui.patch_confirm = patch_confirm;
+        ui.patch_sel = patch_sel;
         ui.help = help_on;
 
         screen_draw(fb, &ui);

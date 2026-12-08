@@ -6,7 +6,7 @@
 #include "audio.h"
 #include "draw.h"
 
-enum { M_CHAIN, M_MENU, M_SETTINGS, M_MOVE, M_PICKER, M_PATCHES };
+enum { M_CHAIN, M_MENU, M_SETTINGS, M_MOVE, M_PICKER, M_PATCHES, M_NAME };
 enum { MENU_SETTINGS, MENU_CHANGE, MENU_MOVE, MENU_ONOFF, MENU_REMOVE, MENU_COUNT };
 
 typedef struct {
@@ -15,8 +15,9 @@ typedef struct {
     int mode;                   /* M_CHAIN ... */
     int sel_slot, sel_param;
     int menu_sel, remove_confirm;
-    int patch, edited;
+    int patch, edited, scratch;  /* scratch: an unsaved Surprise chain */
     const char *patch_name;
+    int battery, charging;       /* battery -1 = unknown */
     Meters m;
     AudioStatus a;
     float trim_db, level_db;
@@ -26,9 +27,18 @@ typedef struct {
     float toast_a;
     /* overlays */
     int pick_cat, pick_item;
-    int patch_sel, patch_confirm;
+    int patch_sel;
+    /* naming keyboard */
+    const char *name_text, *name_title;
+    int key_row, key_col;
     int help;
 } UiState;
+
+/* the naming keyboard: four rows of letters, then SPACE / DELETE / DONE */
+#define KB_ROWS 5
+#define KB_COLS 10
+static const char KB_KEYS[4][KB_COLS + 1] = { "ABCDEFGHIJ", "KLMNOPQRST", "UVWXYZ-'&.", "0123456789" };
+static inline int kb_group(int col) { return col < 4 ? 0 : col < 7 ? 1 : 2; }   /* bottom row */
 
 void screen_init(void);
 void screen_draw(uint32_t *fb, const UiState *u);

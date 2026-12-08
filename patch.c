@@ -596,6 +596,13 @@ void patch_store(int i, const SlotSpec spec[NSLOTS], const char *name, float lev
     save_file();
 }
 
+void patch_rename(int i, const char *name)
+{
+    if (i < 0 || i >= NPATCHES || !patches[i].used || !name || !*name) return;
+    snprintf(patches[i].name, PATCH_NAME, "%s", name);
+    save_file();
+}
+
 void patch_auto_name(const SlotSpec spec[NSLOTS], char *out, int n)
 {
     out[0] = 0;

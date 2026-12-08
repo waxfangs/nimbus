@@ -121,3 +121,53 @@ const FxDef FX_COMPRESSOR = {
     .has_tail = 0, .tap_param = -1, .load = 0.06f,
     .create = comp_create, .destroy = comp_destroy, .process = comp_process, .reset = comp_reset,
 };
+
+/* ======================= GATE ======================= */
+/* Silences the hiss between notes and opens smoothly when you play. Put it
+ * first in the chain so reverbs and delays aren't fed the noise. */
+
+typedef struct { float sr, env, g; int open, hold; } Gate;
+
+static void *gate_create(float sr)
+{
+    Gate *g = calloc(1, sizeof(Gate));
+    if (!g) return NULL;
+    g->sr = sr;
+    return g;
+}
+static void gate_destroy(void *st) { free(st); }
+static void gate_reset(void *st) { Gate *g = st; g->env = 0; g->g = 0; g->open = 0; g->hold = 0; }
+
+static void gate_process(void *st, float *l, float *r, int n, const float *v)
+{
+    Gate *g = st;
+    /* v: threshold db, release ms, range db */
+    float open_at = db_to_gain(v[0]), close_at = db_to_gain(v[0] - 4.f);   /* a little hysteresis */
+    float floor_g = db_to_gain(v[2]);
+    float ea = onepole_coef(1000.f, g->sr), er = onepole_coef(25.f, g->sr);
+    float up = onepole_coef(400.f, g->sr);                       /* opens in a couple of ms */
+    float down = 1.f - expf(-1.f / (v[1] * 0.001f * g->sr));     /* closes over RELEASE */
+    int hold = (int)(0.05f * g->sr);
+    for (int i = 0; i < n; i++) {
+        float x = fmaxf(fabsf(l[i]), fabsf(r[i]));
+        g->env += (x - g->env) * (x > g->env ? ea : er);
+        if (g->env > open_at) { g->open = 1; g->hold = hold; }
+        else if (g->env < close_at) { if (g->hold > 0) g->hold--; else g->open = 0; }
+        float target = g->open ? 1.f : floor_g;
+        g->g += (target - g->g) * (target > g->g ? up : down);
+        l[i] *= g->g;
+        r[i] *= g->g;
+    }
+}
+
+const FxDef FX_GATE = {
+    .key = "gate", .name = "GATE", .about = "Silences hiss between notes; put it first",
+    .category = CAT_DYNAMICS, .nparams = 3,
+    .p = {
+        { "THRESH",  -75.f, -20.f, -55.f, CURVE_LIN, UNIT_DB },
+        { "RELEASE", 20.f, 2000.f, 300.f, CURVE_EXP, UNIT_MS },
+        { "RANGE",   -80.f, 0.f, -40.f, CURVE_LIN, UNIT_DB },
+    },
+    .has_tail = 0, .tap_param = -1, .load = 0.03f,
+    .create = gate_create, .destroy = gate_destroy, .process = gate_process, .reset = gate_reset,
+};

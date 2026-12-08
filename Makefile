@@ -11,7 +11,7 @@ endif
 FX   = fx_registry.c fx_reverb.c fx_delay.c fx_mod.c fx_filter.c fx_texture.c fx_dynamics.c fx_strange.c fx_spectral.c dsp.c
 CORE = engine.c patch.c $(FX)
 UI   = screen.c draw.c
-SRC  = main.c audio.c log.c $(UI) $(CORE)
+SRC  = main.c audio.c log.c battery.c surprise.c $(UI) $(CORE)
 HDR  = $(wildcard *.h)
 
 nimbus: $(SRC) $(HDR)

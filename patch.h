@@ -22,6 +22,7 @@ void         patch_init(const char *path);   /* loads, or writes the factory set
 const Patch *patch_get(int i);
 void         patch_store(int i, const SlotSpec spec[NSLOTS], const char *name, float level_db);
 void         patch_auto_name(const SlotSpec spec[NSLOTS], char *out, int n);
+void         patch_rename(int i, const char *name);
 int          patch_same(const Patch *p, const SlotSpec spec[NSLOTS]);
 /* after upgrading an older patches.txt: where a patch of yours from slots
  * 1-30 went (-1 if it didn't move), and how many moved */

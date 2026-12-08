@@ -121,8 +121,9 @@ static void header(const UiState *u)
 {
     dr_text(14, 10, "N I M B U S", 1, col(200, 190, 255), 0.85f);
     char buf[64];
-    snprintf(buf, sizeof(buf), "%02d", u->patch + 1);
-    dr_text(100, 10, buf, 1, SOFT, 1.f);
+    if (u->scratch) snprintf(buf, sizeof(buf), "NEW");
+    else snprintf(buf, sizeof(buf), "%02d", u->patch + 1);
+    dr_text(u->scratch ? 94 : 100, 10, buf, 1, u->scratch ? AMBER : SOFT, 1.f);
     int w = dr_text(118, 10, u->patch_name ? u->patch_name : "", 1, WHITE, 1.f);
     if (u->edited) dr_text(122 + w, 10, "*", 1, AMBER, 1.f);
 
@@ -131,6 +132,18 @@ static void header(const UiState *u)
     dr_text(414, 10, "OUT", 1, DIM, 1.f);
     meter(436, 9, 62, show_out, hold_out, clip_out_t);
 
+    /* battery, top right of the second line */
+    if (u->battery >= 0) {
+        snprintf(buf, sizeof(buf), "%s%d%%", u->charging ? "+" : "", u->battery);
+        Col bc = u->battery <= 15 && !u->charging ? AMBER : DIM;
+        int bw = dr_text_w(buf, 1);
+        dr_text_r(SCR_W - 14, 28, buf, 1, bc, 1.f);
+        /* a little battery outline */
+        int bx = SCR_W - 14 - bw - 22, by = 27;
+        dr_round_line(bx, by, 16, 9, 2, bc, 0.9f);
+        dr_blend(bx + 16, by + 3, 2, 3, bc, 0.9f);
+        dr_blend(bx + 2, by + 2, (int)(12.f * u->battery / 100.f + 0.5f), 5, bc, 0.9f);
+    }
     /* second line: the quiet facts */
     if (!u->a.out_ok) {
         dr_text(14, 28, "NO SOUND OUTPUT FOUND - CHECK THE ADAPTER", 1, RED, 0.6f + 0.3f * (float)sin(u->t * 3));
@@ -426,8 +439,42 @@ static void patch_list(const UiState *u)
             for (int k = 0, dx = 0; k < NSLOTS; k++)
                 if (p->slot[k].def) { dr_disc(300 + dx, ry + 3.5f, 2.5f, screen_hue(p->slot[k].def->category), p->slot[k].on ? 0.9f : 0.3f); dx += 9; }
     }
-    if (u->patch_confirm) dr_text_c(SCR_W / 2, 326, "PRESS Y AGAIN TO SAVE THE CHAIN HERE", 1, AMBER, 1.f);
-    else dr_text_c(SCR_W / 2, 326, "A LOAD   Y SAVE HERE   L1/R1 JUMP 10   B BACK", 1, DIM, 1.f);
+    dr_text_c(SCR_W / 2, 318, "A LOAD   Y SAVE HERE   X SURPRISE ME", 1, DIM, 1.f);
+    dr_text_c(SCR_W / 2, 332, "SEL+Y RENAME   L1/R1 JUMP 10   B BACK", 1, DIM, 1.f);
+}
+
+static void naming(const UiState *u)
+{
+    Col edge = col(200, 190, 255);
+    panel(36, 40, SCR_W - 72, 306, edge);
+    dr_text_c(SCR_W / 2, 54, u->name_title ? u->name_title : "", 1, SOFT, 1.f);
+    /* the name so far, with a blinking cursor */
+    int fx = 60, fy = 72, fw = SCR_W - 120;
+    dr_round(fx, fy, fw, 28, 8, INK, 0.9f);
+    dr_round_line(fx, fy, fw, 28, 8, edge, 0.6f);
+    const char *t = u->name_text ? u->name_text : "";
+    int tw = dr_text(fx + 12, fy + 7, t, 2, WHITE, 1.f);
+    if (fmod(u->t, 1.0) < 0.6) dr_blend(fx + 14 + (t[0] ? tw : 0), fy + 6, 2, 16, edge, 0.9f);
+    /* keys */
+    int kw = 36, kh = 26, gap = 4, kx0 = (SCR_W - (KB_COLS * kw + (KB_COLS - 1) * gap)) / 2, ky0 = 114;
+    for (int r = 0; r < 4; r++)
+        for (int c = 0; c < KB_COLS; c++) {
+            int x = kx0 + c * (kw + gap), y = ky0 + r * (kh + gap);
+            int s = u->key_row == r && u->key_col == c;
+            dr_round(x, y, kw, kh, 6, s ? edge : CARD, s ? 0.9f : 0.9f);
+            char ch[2] = { KB_KEYS[r][c], 0 };
+            dr_text_c(x + kw / 2, y + 6, ch, 2, s ? INK : WHITE, 1.f);
+        }
+    static const char *BIG[3] = { "SPACE", "DELETE", "DONE" };
+    static const int SPAN[3][2] = { { 0, 4 }, { 4, 3 }, { 7, 3 } };
+    for (int g = 0; g < 3; g++) {
+        int x = kx0 + SPAN[g][0] * (kw + gap), w = SPAN[g][1] * (kw + gap) - gap, y = ky0 + 4 * (kh + gap);
+        int s = u->key_row == 4 && kb_group(u->key_col) == g;
+        Col c = g == 2 ? col(120, 220, 200) : edge;
+        dr_round(x, y, w, kh, 6, s ? c : CARD, 0.9f);
+        dr_text_c(x + w / 2, y + 9, BIG[g], 1, s ? INK : (g == 2 ? c : WHITE), 1.f);
+    }
+    dr_text_c(SCR_W / 2, 326, "A TYPE   B DELETE   START DONE   Y CANCEL", 1, DIM, 1.f);
 }
 
 static void help(const UiState *u)
@@ -444,7 +491,7 @@ static void help(const UiState *u)
         { "L2 / R2", "INPUT TRIM" },
         { "START", "MUTE / UNMUTE" },
         { "SEL + L1/R1", "PREVIOUS / NEXT PATCH" },
-        { "SEL + X", "PATCH LIST (LOAD / SAVE)" },
+        { "SEL + X", "PATCHES: LOAD, SAVE + NAME, SURPRISE ME" },
         { "SEL + A", "SAVE OVER THIS PATCH (TWICE)" },
         { "SEL + L2/R2", "OUTPUT LEVEL" },
         { "SEL + B", "INPUT: AUTO/STEREO/LEFT/RIGHT/MONO" },
@@ -510,6 +557,7 @@ void screen_draw(uint32_t *fb, const UiState *u)
     if (u->mode == M_MENU) slot_menu(u);
     if (u->mode == M_PICKER) picker(u);
     else if (u->mode == M_PATCHES) patch_list(u);
+    else if (u->mode == M_NAME) naming(u);
     else if (u->help) help(u);
 
     static const float BRIGHT[5] = { 0.75f, 0.9f, 1.f, 1.2f, 1.4f };
