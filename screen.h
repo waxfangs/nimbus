@@ -32,6 +32,7 @@ typedef struct {
     const char *name_text, *name_title;
     int key_row, key_col;
     int help;
+    int line_out;           /* LINE OUT: the adapter at full level, for an iPad or recorder */
 } UiState;
 
 /* the naming keyboard: four rows of letters, then SPACE / DELETE / DONE */

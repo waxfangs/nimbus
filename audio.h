@@ -27,6 +27,7 @@ typedef struct {
     int in_ok, out_ok;
     char in_name[64], out_name[64];
     char out_label[12];
+    char out_key[96];       /* the open output's key (alsa:<card id>) */
     char driver[16];
     int out_fallback;       /* the chosen output is missing, using another */
     int rate, frames;

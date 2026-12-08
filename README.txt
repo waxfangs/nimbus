@@ -172,8 +172,32 @@ controls.cfg: buffer size (lower = less delay), audio devices, buttons.
 The battery level shows at the top right (+ while charging, amber when low).
 
 OUTPUT
-Select + Y switches between the adapter's headphone jack and the Brick's
-speaker. Tacklebox remembers the choice. If the adapter is unplugged it falls
-back to the speaker, and goes back to the adapter when it returns.
+Select + Y steps through ADAPTER (headphones or a speaker), LINE OUT (the
+same jack, for an iPad or recorder) and BRICK (its own speaker). Tacklebox
+remembers the choice. If the adapter is unplugged it falls back to the
+speaker, and goes back to the adapter when it returns.
+
+INTO AN IPAD OR A RECORDER
+Choose LINE OUT. It turns the adapter's own volume all the way up, so the
+level is the same every time, and Tacklebox's output LEVEL (Select + L2/R2)
+becomes the only level control. The volume you had is put back when you
+switch to ADAPTER or BRICK. Don't use LINE OUT into headphones: it's loud.
+
+Setting the level: play the loudest part of your patch and watch PEAK at the
+top (it shows how close the output is to the top, in dB; 0 is the most).
+Somewhere around -12 to -6 is good. If it turns amber, bring LEVEL down a
+little. Then set the input gain on the iPad or recorder so it peaks a little
+below its own maximum. Tacklebox has a soft limiter, so it never clips, but
+leaving a little room sounds best.
+
+Cables: the adapter's headphone jack carries a stereo line signal. A
+recorder's 3.5 mm LINE IN takes it directly. An iPad needs a real line or
+instrument input, such as a USB-C audio interface; a headset-style mic
+adapter (a plug with four rings) expects a much quieter signal, is mono,
+and will distort.
+
+Hum: if you hear a hum or buzz, it's usually from both devices being on
+chargers. Run the Brick on battery, or put a ground-loop isolator (a small,
+cheap plug-in) between the two.
 
 If something's wrong, send tacklebox-log.txt from this folder.

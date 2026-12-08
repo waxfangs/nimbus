@@ -15,8 +15,9 @@
 #include "log.h"
 #include "surprise.h"
 #include "battery.h"
+#include "linemix.h"
 
-#define VERSION "1.1"
+#define VERSION "1.2"
 
 enum { B_UP, B_DOWN, B_LEFT, B_RIGHT, B_A, B_B, B_X, B_Y,
        B_L1, B_R1, B_L2, B_R2, B_START, B_SELECT, B_MENU, B_COUNT };
@@ -36,6 +37,7 @@ static double clock_now(void) { return (double)(SDL_GetPerformanceCounter() - pe
 
 /* what's saved between runs */
 static int cur_patch = 0, brightness = 2, input_mode = INPUT_AUTO;
+static int line_out;   /* LINE OUT: the adapter at full level, for an iPad or recorder */
 static float trim_db = 0, level_db = 0, patch_level = 0;
 static int state_dirty;
 static double state_save_at;
@@ -115,7 +117,7 @@ static void save_state(void)
 {
     FILE *f = fopen("state.txt.tmp", "w");
     if (!f) return;
-    fprintf(f, "patch %d\ntrim %.1f\nlevel %.1f\npatch_level %.1f\ninput %d\nbrightness %d\noutput %s\n", cur_patch + 1, trim_db, level_db, patch_level, input_mode, brightness, audio_output_pref());
+    fprintf(f, "patch %d\ntrim %.1f\nlevel %.1f\npatch_level %.1f\ninput %d\nbrightness %d\nline_out %d\noutput %s\n", cur_patch + 1, trim_db, level_db, patch_level, input_mode, brightness, line_out, audio_output_pref());
     SlotSpec spec[NSLOTS];
     engine_get(spec);
     for (int i = 0; i < NSLOTS; i++) patch_write_slot(f, i, &spec[i]);
@@ -149,6 +151,7 @@ static int load_state(void)
         else if (!strcmp(k, "patch_level")) patch_level = v;
         else if (!strcmp(k, "input")) input_mode = (int)v;
         else if (!strcmp(k, "brightness")) brightness = (int)v;
+        else if (!strcmp(k, "line_out")) line_out = v != 0;
     }
     fclose(f);
     if (cur_patch < 0 || cur_patch >= NPATCHES) cur_patch = 0;
@@ -373,19 +376,42 @@ static void picker_choose(void)
     mode = M_SETTINGS;   /* straight on to shaping it */
 }
 
+/* Select + Y steps through the outputs. The adapter comes twice: as ADAPTER
+ * (headphones or a speaker, its volume left alone) and as LINE OUT (its own
+ * volume put at full, for an iPad or a recorder). */
 static void next_output(void)
 {
     OutChoice o[MAX_OUTS];
     int n = audio_outputs(o, MAX_OUTS);
-    if (n <= 1) { say("ONLY ONE OUTPUT FOUND"); return; }
-    int cur = audio_output_current(o, n);
-    int next = (cur + 1) % n;
-    audio_choose_output(o[next].key);
+    int dev[MAX_OUTS * 2], line[MAX_OUTS * 2], m = 0;
+    for (int i = 0; i < n; i++) {
+        dev[m] = i; line[m++] = 0;
+        if (!strcmp(o[i].label, "ADAPTER")) { dev[m] = i; line[m++] = 1; }
+    }
+    if (m <= 1) { say("ONLY ONE OUTPUT FOUND"); return; }
+    int cd = audio_output_current(o, n), cur = -1;
+    for (int k = 0; k < m; k++) if (dev[k] == cd && line[k] == (line_out && !strcmp(o[cd].label, "ADAPTER"))) cur = k;
+    int next = (cur + 1) % m;
+    if (line_out && !line[next]) line_mix_restore();   /* leaving LINE OUT: put the adapter's volume back */
+    line_out = line[next];
+    if (dev[next] != cd) audio_choose_output(o[dev[next]].key);
     AudioStatus a;
     audio_status(&a);
-    if (a.out_ok) say("OUTPUT: %s (%.28s)", a.out_label, a.out_name);
-    else say("THAT OUTPUT WOULDN'T OPEN");
+    if (!a.out_ok) say("THAT OUTPUT WOULDN'T OPEN");
+    else if (line_out) say("LINE OUT: ADAPTER AT FULL. SET LEVEL WITH SEL+L2/R2");
+    else say("OUTPUT: %s (%.28s)", a.out_label, a.out_name);
     mark_dirty();
+}
+
+/* keeps the adapter at full while LINE OUT is chosen, also after it's unplugged and back */
+static void line_out_tick(const AudioStatus *a)
+{
+    static char applied[96];
+    if (!a->out_ok) { applied[0] = 0; return; }
+    if (!line_out || strcmp(a->out_label, "ADAPTER") != 0 || strncmp(a->out_key, "alsa:", 5) != 0) { applied[0] = 0; return; }
+    if (!strcmp(applied, a->out_key)) return;
+    line_mix_full(a->out_key + 5);
+    snprintf(applied, sizeof(applied), "%s", a->out_key);
 }
 
 static void toggle_slot(void)
@@ -797,11 +823,13 @@ int main(int argc, char **argv)
         ui.key_col = key_col;
         engine_meters(&ui.m);
         audio_status(&ui.a);
+        line_out_tick(&ui.a);
+        ui.line_out = line_out && ui.a.out_ok && !strcmp(ui.a.out_label, "ADAPTER");
         {
             static char last_out[80] = "";
             char now_out[80];
             snprintf(now_out, sizeof(now_out), "%s|%s", ui.a.out_label, ui.a.out_name);
-            if (last_out[0] && strcmp(now_out, last_out) != 0 && ui.a.out_ok)
+            if (last_out[0] && strcmp(now_out, last_out) != 0 && ui.a.out_ok && !ui.line_out)
                 say("OUTPUT: %s (%.24s)%s", ui.a.out_label, ui.a.out_name, ui.a.out_fallback ? " - CHOSEN ONE MISSING" : "");
             if (ui.a.out_ok) snprintf(last_out, sizeof(last_out), "%s", now_out);
         }

@@ -359,6 +359,7 @@ void audio_status(AudioStatus *s)
     snprintf(s->in_name, sizeof(s->in_name), "%s", in_dev ? in_name : "-");
     snprintf(s->out_name, sizeof(s->out_name), "%s", out_dev ? out_open.name : "-");
     snprintf(s->out_label, sizeof(s->out_label), "%s", out_dev ? out_open.label : "-");
+    snprintf(s->out_key, sizeof(s->out_key), "%s", out_dev ? out_open.key : "");
     snprintf(s->driver, sizeof(s->driver), "%s", driver());
     s->out_fallback = out_fallback;
     s->rate = rate;

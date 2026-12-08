@@ -100,6 +100,8 @@ int main(void)
     screen_draw(fb, &u); save("21-new-fx", fb);
     u.mode = M_PICKER; u.pick_cat = CAT_STRANGE; u.pick_item = 14;
     screen_draw(fb, &u); save("22-strange-end", fb);
+    u.mode = M_CHAIN; u.line_out = 1; u.m.out_l = u.m.out_r = 0.4f;
+    screen_draw(fb, &u); screen_draw(fb, &u); save("23-line-out", fb);
     free(fb);
     return 0;
 }

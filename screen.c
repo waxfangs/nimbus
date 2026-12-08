@@ -437,9 +437,15 @@ static void header(const UiState *u)
         if (u->input_mode == INPUT_AUTO)
             snprintf(used, sizeof(used), u->m.input_used == INPUT_LEFT ? " L" : u->m.input_used == INPUT_RIGHT ? " R" : " ST");
         snprintf(buf, sizeof(buf), "TRIM %+d  LEVEL %+d  IN %s%s  OUT %s  CPU %d%%  %d MS",
-                 (int)lrintf(u->trim_db), (int)lrintf(u->level_db), INPUT_MODE_NAMES[u->input_mode], used, u->a.out_label,
-                 (int)lrintf(u->a.load * 100.f), (int)lrintf(u->a.latency_ms));
-        dr_text(14, 26, buf, 1, MOSS, 0.85f);
+                 (int)lrintf(u->trim_db), (int)lrintf(u->level_db), INPUT_MODE_NAMES[u->input_mode], used,
+                 u->line_out ? "LINE" : u->a.out_label, (int)lrintf(u->a.load * 100.f), (int)lrintf(u->a.latency_ms));
+        int w2 = dr_text(14, 26, buf, 1, MOSS, 0.85f);
+        if (u->line_out) {   /* for setting levels on the iPad or recorder: the recent output peak */
+            float pk = hold_out > 1e-4f ? 20.f * log10f(hold_out) : -99.f;
+            if (pk > -60.f) snprintf(buf, sizeof(buf), "PEAK %d", (int)lrintf(pk));
+            else snprintf(buf, sizeof(buf), "PEAK --");
+            dr_text(14 + w2 + 12, 26, buf, 1, pk > -3.f ? AMBER : CREAM, 0.95f);
+        }
     }
 }
 
@@ -725,7 +731,7 @@ static void guide(const UiState *u)
         { "SEL + A", "SAVE OVER THIS PATCH (TWICE)" },
         { "SEL + L2/R2", "OUTPUT LEVEL" },
         { "SEL + B", "INPUT: AUTO/STEREO/LEFT/RIGHT/MONO" },
-        { "SEL + Y", "OUTPUT: ADAPTER / BRICK" },
+        { "SEL + Y", "OUTPUT: ADAPTER / LINE OUT / BRICK" },
         { "SEL + " G_UP " " G_DOWN, "SCREEN BRIGHTNESS" },
         { "SEL + START", "QUIT" },
     };
