@@ -110,7 +110,8 @@ static void knob(float cx, float cy, float r, float v, Col cap, Col ink, int sel
         dr_line(cx + cosf(a) * (r + 2.5f), cy - sinf(a) * (r + 2.5f), cx + cosf(a) * (r + 2.5f + l), cy - sinf(a) * (r + 2.5f + l), ink, 0.7f, 1);
     }
     dr_disc(cx + 1, cy + 2, r, col(0, 0, 0), 0.45f);
-    if (skirt) { dr_disc(cx, cy, r, col(20, 20, 22), 1.f); dr_disc(cx, cy, r * 0.72f, cap, 1.f); }
+    if (skirt == 3) { dr_disc(cx, cy, r, col(24, 24, 26), 1.f); dr_disc(cx, cy, r * 0.5f, cap, 1.f); }
+    else if (skirt) { dr_disc(cx, cy, r, col(20, 20, 22), 1.f); dr_disc(cx, cy, r * 0.72f, cap, 1.f); }
     else dr_disc(cx, cy, r, cap, 1.f);
     for (int k = 0; k < 16; k++) {
         float a = (float)k * PI_ / 8.f;
@@ -118,7 +119,7 @@ static void knob(float cx, float cy, float r, float v, Col cap, Col ink, int sel
     }
     dr_disc(cx - r * 0.25f, cy - r * 0.3f, r * 0.32f, col(255, 255, 255), 0.13f);
     float a = (225.f - 270.f * v) * PI_ / 180.f;
-    Col ln = cap.r + cap.g + cap.b > 380 ? col(20, 20, 22) : col(250, 250, 250);
+    Col ln = skirt == 3 ? col(250, 250, 250) : cap.r + cap.g + cap.b > 380 ? col(20, 20, 22) : col(250, 250, 250);
     dr_line(cx + cosf(a) * r * 0.15f, cy - sinf(a) * r * 0.15f, cx + cosf(a) * r * 0.92f, cy - sinf(a) * r * 0.92f, ln, 1.f, r > 12 ? 2.2f : 1.4f);
 }
 static void led(float x, float y, Col c, float on)
@@ -160,6 +161,176 @@ static void faceplate(int x, int y, int w, int h, const Style *st)
     dr_vline(x + w - 1, y, y + h - 1, col(0, 0, 0), 0.4f);
 }
 
+
+/* ---------- makers: every module comes from one of eight (made-up) makers ----------
+ * Each maker has its own house style, after the way real makers' panels look:
+ * SILVERLINE  calm brushed aluminium, grey printing, outlined sections
+ * WESTWIND    cream panels split into dark sections, a different coloured knob each
+ * IRONWORKS   black panels, fine pinstripes and a red mark, vintage-utilitarian
+ * CLEARFIELD  black, crisp white type, a coloured title band, very clear
+ * LANTERN     black with white line drawings and a lit ring round the main knob
+ * MAGNETIC    brushed steel with a black head band and a VU meter, like a tape deck
+ * STANDARD    plain light grey, black knobs with coloured caps, a model number
+ * NEBULA      bold coloured panels with a big printed shape
+ * Jacks are coloured by job: audio in yellow, audio out green, CV blue. */
+
+enum { H_SILVER, H_WEST, H_IRON, H_CLEAR, H_LANTERN, H_MAGNETIC, H_STANDARD, H_NEBULA, H_COUNT };
+static const char *MAKER[H_COUNT] = { "SILVERLINE", "WESTWIND", "IRONWORKS", "CLEARFIELD", "LANTERN", "MAGNETIC", "STANDARD", "NEBULA" };
+static const struct { const char *name; int house; } HOUSE_OF[] = {
+    { "HALL", H_SILVER }, { "SHIMMER", H_LANTERN }, { "PLATE", H_STANDARD }, { "BLOOM", H_SILVER }, { "SPRING", H_MAGNETIC },
+    { "INFINITE", H_LANTERN }, { "CATHEDRAL", H_IRON }, { "CLOUD", H_SILVER }, { "GHOST", H_LANTERN },
+    { "TAPE ECHO", H_MAGNETIC }, { "REVERSE", H_NEBULA }, { "PING-PONG", H_CLEAR }, { "BLUR ECHO", H_SILVER }, { "MULTI-TAP", H_IRON },
+    { "PITCH ECHO", H_WEST }, { "DUB ECHO", H_IRON }, { "DUCK ECHO", H_CLEAR },
+    { "CHORUS", H_STANDARD }, { "TIDE", H_SILVER }, { "PHASER", H_NEBULA }, { "TREMOLO", H_STANDARD }, { "FLANGER", H_CLEAR },
+    { "VIBRATO", H_WEST }, { "ROTARY", H_MAGNETIC }, { "ORBIT", H_WEST }, { "ENSEMBLE", H_MAGNETIC }, { "FREQ SHIFT", H_WEST }, { "THROB", H_NEBULA },
+    { "DRIFT", H_SILVER }, { "VOWEL", H_WEST }, { "ENVELOPE", H_NEBULA }, { "TILT EQ", H_CLEAR }, { "CUT", H_STANDARD },
+    { "VACTROL", H_WEST }, { "COMB", H_IRON }, { "S&H FILTER", H_STANDARD },
+    { "TAPE AGE", H_MAGNETIC }, { "BITCRUSH", H_NEBULA }, { "VINYL DUST", H_MAGNETIC }, { "RADIO", H_IRON }, { "WARMTH", H_MAGNETIC },
+    { "FUZZ", H_NEBULA }, { "OCEAN", H_LANTERN },
+    { "SWELL", H_SILVER }, { "COMPRESSOR", H_CLEAR }, { "GATE", H_STANDARD }, { "BREATH", H_LANTERN }, { "SOFTEN", H_SILVER }, { "LIMITER", H_CLEAR },
+    { "FREEZE", H_LANTERN }, { "RESONATOR", H_WEST }, { "GRAINS", H_LANTERN }, { "RING MOD", H_WEST }, { "SMEAR", H_SILVER },
+    { "DOPPLER", H_NEBULA }, { "STUTTER", H_IRON }, { "HARMONY", H_WEST }, { "SUB OCTAVE", H_IRON }, { "CHOIR", H_LANTERN },
+    { "STRETCH", H_SILVER }, { "MEMORY", H_MAGNETIC }, { "WHALE", H_NEBULA }, { "PRISM", H_WEST }, { "DRONE BED", H_IRON },
+};
+
+typedef struct { Style s; int house, skirt, num; float seed; Col caps[6]; } Theme;
+
+static Col hsv(float h, float sa, float v)
+{
+    h = fmodf(h, 360.f); if (h < 0) h += 360.f;
+    float c = v * sa, x = c * (1.f - fabsf(fmodf(h / 60.f, 2.f) - 1.f)), m = v - c, r, g, b;
+    if (h < 60) { r = c; g = x; b = 0; } else if (h < 120) { r = x; g = c; b = 0; } else if (h < 180) { r = 0; g = c; b = x; }
+    else if (h < 240) { r = 0; g = x; b = c; } else if (h < 300) { r = x; g = 0; b = c; } else { r = c; g = 0; b = x; }
+    return col((r + m) * 255.f, (g + m) * 255.f, (b + m) * 255.f);
+}
+
+static Theme theme_for(const FxDef *d)
+{
+    Theme t;
+    memset(&t, 0, sizeof(t));
+    t.house = H_STANDARD;
+    for (unsigned i = 0; i < sizeof(HOUSE_OF) / sizeof(HOUSE_OF[0]); i++) if (!strcmp(HOUSE_OF[i].name, d->name)) t.house = HOUSE_OF[i].house;
+    int idx = fx_index(d);
+    t.seed = (float)(idx * 7 + 3);
+    t.num = 100 + idx * 3;
+    t.s.accent = RS[d->category].accent;
+    t.skirt = 1;
+    static const Col WEST_CAPS[6] = { { 210, 60, 50 }, { 50, 110, 210 }, { 235, 190, 40 }, { 60, 160, 90 }, { 230, 120, 40 }, { 140, 80, 180 } };
+    switch (t.house) {
+    case H_SILVER: t.s.face = col(204, 206, 208); t.s.ink = col(64, 66, 70); t.s.cap = col(236, 236, 232); t.skirt = 0; t.s.brushed = 1; break;
+    case H_WEST:   t.s.face = col(222, 214, 196); t.s.ink = col(236, 230, 214); t.skirt = 0;
+                   for (int k = 0; k < 6; k++) t.caps[k] = WEST_CAPS[(k + idx) % 6];
+                   break;
+    case H_IRON:   t.s.face = col(26, 26, 28); t.s.ink = col(236, 232, 224); t.s.cap = col(34, 34, 36); break;
+    case H_CLEAR:  t.s.face = col(18, 20, 24); t.s.ink = col(244, 246, 250); t.s.cap = col(52, 54, 58); break;
+    case H_LANTERN: t.s.face = col(10, 10, 12); t.s.ink = col(240, 240, 240); t.s.cap = col(22, 22, 24); t.skirt = 0; break;
+    case H_STANDARD: t.s.face = col(178, 180, 184); t.s.ink = col(16, 16, 18); t.skirt = 3;
+                   for (int k = 0; k < 6; k++) t.caps[k] = k % 3 == 0 ? col(210, 50, 40) : k % 3 == 1 ? col(40, 90, 200) : col(230, 190, 40);
+                   break;
+    case H_MAGNETIC: t.s.face = col(196, 198, 200); t.s.ink = col(20, 20, 22); t.s.cap = col(210, 212, 216); t.s.brushed = 1; break;
+    default:       t.s.face = hsv((float)(idx * 47 % 360), 0.62f, 0.78f); t.s.cap = col(26, 26, 28); t.skirt = 0;
+                   t.s.ink = t.s.face.r * 0.3f + t.s.face.g * 0.59f + t.s.face.b * 0.11f > 140.f ? col(18, 16, 20) : col(250, 248, 244);
+                   break;
+    }
+    if (t.house != H_WEST && t.house != H_STANDARD) for (int k = 0; k < 6; k++) t.caps[k] = t.s.cap;
+    if (t.house == H_STANDARD) t.s.cap = col(24, 24, 26);
+    return t;
+}
+
+static void label_c(const Theme *t, int cx, int y, const char *s, int scale, float a) { dr_text_c(cx, y, s, scale, t->s.ink, a); }
+
+/* a disc kept inside a module's edges */
+static void disc_in(float cx, float cy, float r, Col c, float a, int x, int y, int w, int h)
+{
+    for (int yy = (int)(cy - r); yy <= (int)(cy + r); yy++) {
+        if (yy < y || yy >= y + h) continue;
+        float dy = (float)yy + 0.5f - cy, hw = r * r - dy * dy;
+        if (hw <= 0) continue;
+        hw = sqrtf(hw);
+        int x0 = (int)(cx - hw), x1 = (int)(cx + hw);
+        if (x0 < x) x0 = x;
+        if (x1 > x + w - 1) x1 = x + w - 1;
+        if (x1 >= x0) dr_blend(x0, yy, x1 - x0 + 1, 1, c, a);
+    }
+}
+static void house_face(int x, int y, int w, int h, const Theme *t, int big)
+{
+    Col f = t->s.face, ink = t->s.ink;
+    float sd = t->seed;
+    {
+        dr_blend(x, y, w, h, f, 1.f);
+        if (t->s.brushed) for (int yy = y; yy < y + h; yy++) dr_blend(x, yy, w, 1, col(255, 255, 255), 0.07f * hsh(yy, x));
+    }
+    float cx = (float)x + (float)w / 2.f, sc = big ? (float)w / 68.f : 1.f;
+    int top = big ? y + 30 : y + 20;   /* below the title */
+    switch (t->house) {
+    case H_SILVER:   /* outlined sections */
+        dr_round_line(x + 4, top + 2, w - 8, big ? 86 : 58, 4, ink, 0.35f);
+        break;
+    case H_WEST:     /* dark sections, like a sectioned control panel */
+        dr_round(x + 3, top, w - 6, big ? 98 : 96, 5, col(30, 28, 30), 0.92f);
+        dr_round(x + 3, y + (big ? 132 : 120), w - 6, big ? 106 : 80, 5, col(30, 28, 30), 0.92f);
+        break;
+    case H_IRON:     /* pinstripes and a red mark */
+        for (int k = 0; k < 4; k++) dr_hline(x + 4, x + w - 5, top + k * 3, ink, 0.25f);
+        dr_tri((float)(x + w - 14), (float)top, (float)(x + w - 6), (float)top, (float)(x + w - 6), (float)top + 8, col(220, 50, 40), 1.f);
+        for (int yy = y + 30; yy < y + h - 70; yy += 6) for (int xx = x + 3 + ((yy / 6) & 1) * 3; xx < x + w - 3; xx += 6) dr_px(xx, yy, ink, 0.07f);
+        break;
+    case H_CLEAR:    /* a coloured title band */
+        dr_blend(x + 1, y + 3, w - 2, big ? 26 : 14, t->s.accent, 0.95f);
+        break;
+    case H_LANTERN: { /* white line drawing */
+        float px = 0, py = 0;
+        for (int k = 0; k <= 40; k++) {
+            float u = (float)k / 40.f, xx = (float)x + 4.f + u * (float)(w - 8), yy = (float)y + (float)h * 0.62f + 10.f * sc * sinf(u * 6.f + sd) * sinf(u * 2.3f + sd * 0.5f);
+            if (k) dr_line(px, py, xx, yy, ink, 0.25f, 1.f);
+            px = xx; py = yy;
+        }
+        for (int k = 0; k < 3; k++) dr_ellipse_line(cx + 14.f * sc * sinf(sd + (float)k), (float)y + (float)h * 0.5f, 6.f * sc + (float)k * 5.f, 6.f * sc + (float)k * 5.f, ink, 0.12f);
+        break; }
+    case H_STANDARD:
+        dr_hline(x + 6, x + w - 7, y + 19, ink, 0.6f);
+        break;
+    case H_MAGNETIC:   /* a black head band like a tape machine */
+        dr_blend(x + 1, y + 3, w - 2, big ? 26 : 14, col(22, 22, 24), 1.f);
+        break;
+    case H_NEBULA:   /* a big printed shape */
+        disc_in(cx + (float)(w) * 0.25f * sinf(sd), (float)y + (float)h * 0.42f, (float)w * 0.55f, col_scale(f, 1.18f), 0.55f, x, y, w, h);
+        disc_in(cx - (float)(w) * 0.3f, (float)y + (float)h * 0.75f, (float)w * 0.3f, col_scale(f, 0.8f), 0.55f, x, y, w, h);
+        break;
+    }
+    dr_blend(x + 1, y, w - 2, big ? 4 : 3, t->s.accent, 0.9f);
+    dr_vline(x, y, y + h - 1, col(255, 255, 255), 0.15f);
+    dr_vline(x + w - 1, y, y + h - 1, col(0, 0, 0), 0.4f);
+}
+static Col title_ink(const Theme *t) { return t->house == H_CLEAR || t->house == H_WEST ? col(12, 12, 14) : t->house == H_MAGNETIC ? col(240, 240, 240) : t->s.ink; }
+
+/* a little VU meter: cream face, red zone, needle */
+static void vu(int x, int y, int w, int h, float v)
+{
+    dr_round(x - 1, y - 1, w + 2, h + 2, 2, col(30, 30, 32), 1.f);
+    dr_blend(x, y, w, h, col(240, 228, 190), 1.f);
+    float cx = (float)x + (float)w / 2.f, cy = (float)(y + h + 8), r = (float)h + 4.f;
+    for (int k = 0; k <= 8; k++) {
+        float a = (140.f - 100.f * (float)k / 8.f) * PI_ / 180.f;
+        dr_line(cx + cosf(a) * (r - 5), cy - sinf(a) * (r - 5), cx + cosf(a) * (r - 2), cy - sinf(a) * (r - 2), k >= 6 ? col(200, 40, 30) : col(40, 36, 30), 1.f, 1);
+    }
+    float a = (140.f - 100.f * fminf(1.f, v)) * PI_ / 180.f;
+    dr_line(cx, cy, cx + cosf(a) * (r - 2), cy - sinf(a) * (r - 2), col(20, 18, 16), 1.f, 1);
+}
+
+/* jacks coloured by job: 0 audio in (yellow), 1 audio out (green), 2 CV (blue) */
+static void jack_io(float x, float y, int kind)
+{
+    static const Col JC[3] = { { 235, 190, 40 }, { 60, 190, 110 }, { 70, 130, 235 } };
+    for (int k = 0; k < 6; k++) {
+        float a0 = (float)k * PI_ / 3.f, a1 = a0 + PI_ / 3.f;
+        dr_tri(x, y, x + cosf(a0) * 5.2f, y + sinf(a0) * 5.2f, x + cosf(a1) * 5.2f, y + sinf(a1) * 5.2f, col(178, 180, 186), 1.f);
+    }
+    dr_disc(x, y, 3.6f, JC[kind], 1.f);
+    dr_disc(x, y, 2.1f, col(8, 8, 10), 1.f);
+}
+
 /* ---------- modules ---------- */
 
 typedef struct { float in_x, in_y, out_x, out_y; } Jacks;
@@ -167,48 +338,49 @@ typedef struct { float in_x, in_y, out_x, out_y; } Jacks;
 /* an effect module: its knobs show the effect's first three settings */
 static Jacks fx_module(int x, int y, int w, int h, const FxDef *d, const float *k, int on, int ringing, int act, float lvl, int sel, double t)
 {
-    const Style *st = &RS[d->category];
+    Theme th = theme_for(d);
+    const Style *st = &th.s;
     Jacks j;
-    faceplate(x, y, w, h, st);
+    house_face(x, y, w, h, &th, 0);
     screw((float)x + 7, (float)y - 6);
     screw((float)(x + w - 8), (float)(y + h + 6));
     float cx = (float)x + (float)w / 2.f;
-    dr_blend(x + 1, y, w - 2, 3, st->accent, 0.9f);
-    dr_text_c((int)cx, y + 8, d->name, 1, st->ink, 1.f);
-    /* the main knob and two small ones */
-    knob(cx, (float)y + 46, 15.f, k[0], st->cap, st->ink, 0, d->category != CAT_FILTER);
-    dr_text_c((int)cx, y + 67, d->p[0].name, 1, st->ink, 0.8f);
+    dr_text_c((int)cx, y + 8, d->name, 1, title_ink(&th), 1.f);
+    if (th.house == H_LANTERN && on) dr_glow(cx, (float)y + 46, 22, st->accent, 0.35f + 0.4f * lvl);   /* the lit ring */
+    if (th.house == H_LANTERN) dr_ring(cx, (float)y + 46, 19, st->accent, on ? 0.8f : 0.25f);
+    knob(cx, (float)y + 46, 15.f, k[0], th.caps[0], st->ink, 0, th.skirt);
+    label_c(&th, (int)cx, y + 67, d->p[0].name, 1, 0.85f);
     for (int s = 1; s <= 2 && s < d->nparams; s++) {
         float kx = cx + (s == 1 ? -16.f : 16.f);
-        knob(kx, (float)y + 94, 7.f, k[s], st->cap, st->ink, 0, 1);
-        dr_text_c((int)kx, y + 106, cut(d->p[s].name, 4), 1, st->ink, 0.65f);
+        knob(kx, (float)y + 94, 7.f, k[s], th.caps[s], st->ink, 0, th.skirt);
+        label_c(&th, (int)kx, y + 106, cut(d->p[s].name, 4), 1, 0.7f);
     }
-    /* the switch shows on / off; three lights show how much sound is going through */
     toggle(cx - 16, (float)y + 134, on);
     for (int q = 0; q < 3; q++) {
-        float th = q == 0 ? 0.03f : q == 1 ? 0.15f : 0.45f;
-        led(cx + 2.f + (float)q * 8.f, (float)y + 134, st->accent, (on || ringing) && lvl > th ? 1.f : 0.f);
+        float thr = q == 0 ? 0.03f : q == 1 ? 0.15f : 0.45f;
+        led(cx + 2.f + (float)q * 8.f, (float)y + 134, st->accent, (on || ringing) && lvl > thr ? 1.f : 0.f);
     }
-    dr_disc(cx, (float)y + 160, 3.5f, col(220, 220, 224), 1.f);   /* a trimpot */
-    dr_line(cx - 2.5f, (float)y + 160, cx + 2.5f, (float)y + 160, col(40, 40, 44), 1.f, 1);
-    float pw = on ? 1.f : ringing ? 0.35f + 0.25f * sinf((float)t * 4.f) : 0.f;   /* the power light */
-    led(cx, (float)y + 178, RED, pw);
-    /* the jack panel: a button if the effect has an X action, IN and OUT */
-    dr_blend(x + 4, y + h - 64, w - 8, 58, panel_tone(st), 1.f);
+    if (th.house == H_STANDARD) { char m[16]; snprintf(m, sizeof(m), "R-%d", th.num); label_c(&th, (int)cx, y + 154, m, 1, 0.6f); }
+    else if (th.house == H_MAGNETIC) vu(x + 9, y + 145, w - 18, 20, lvl);
+    else { dr_disc(cx, (float)y + 160, 3.5f, col(220, 220, 224), 1.f); dr_line(cx - 2.5f, (float)y + 160, cx + 2.5f, (float)y + 160, col(40, 40, 44), 1.f, 1); }
+    float pw = on ? 1.f : ringing ? 0.35f + 0.25f * sinf((float)t * 4.f) : 0.f;
+    led(cx, (float)y + 176, RED, pw);
+    label_c(&th, (int)cx, y + 190, MAKER[th.house], 1, 0.5f);   /* the maker's name */
+    dr_blend(x + 4, y + h - 64, w - 8, 58, th.house == H_WEST ? col(30, 28, 30) : panel_tone(st), 1.f);
     const char *a = d->action ? d->action : d->tap_param >= 0 ? "TAP" : NULL;
     if (a) {
-        dr_text_c((int)cx, y + h - 61, cut(a, 7), 1, st->ink, 0.75f);
-        button(cx, (float)(y + h - 43), st->accent, act);
+        label_c(&th, (int)cx, y + h - 61, cut(a, 7), 1, 0.8f);
+        button(cx, (float)(y + h - 43), col(225, 60, 50), act);
     } else {
-        dr_text_c((int)cx, y + h - 61, "CV", 1, st->ink, 0.55f);
-        jack(cx, (float)(y + h - 43));
+        label_c(&th, (int)cx, y + h - 61, "CV", 1, 0.55f);
+        jack_io(cx, (float)(y + h - 43), 2);
     }
-    dr_text_c(x + 12, y + h - 30, "IN", 1, st->ink, 0.7f);
-    dr_text_c(x + w - 13, y + h - 30, "OUT", 1, st->ink, 0.7f);
+    label_c(&th, x + 12, y + h - 30, "IN", 1, 0.75f);
+    label_c(&th, x + w - 13, y + h - 30, "OUT", 1, 0.75f);
     j.in_x = (float)(x + 12); j.in_y = (float)(y + h - 15);
     j.out_x = (float)(x + w - 13); j.out_y = (float)(y + h - 15);
-    jack(j.in_x, j.in_y);
-    jack(j.out_x, j.out_y);
+    jack_io(j.in_x, j.in_y, 0);
+    jack_io(j.out_x, j.out_y, 1);
     if (!on) dr_blend(x, y, w, h, col(0, 0, 0), ringing ? 0.25f : 0.4f);
     if (sel) {
         dr_round_line(x - 2, y - 2, w + 4, h + 4, 3, WARM, 1.f);
@@ -396,9 +568,16 @@ static void settings(const UiState *u)
     const FxDef *d = engine_fx(u->sel_slot);
     if (!d) return;
     
-    const Style *st = &RS[d->category];
+    Theme th = theme_for(d);
+    const Style *st = &th.s;
     int w = 236, h = 296, x = SCR_W / 2 - w / 2, y = 36;
-    big_module(x, y, w, h, st, d->name, 2);
+    dr_blend(x + w, y + 6, 4, h, col(0, 0, 0), 0.6f);
+    dr_blend(x + 4, y + h, w, 6, col(0, 0, 0), 0.6f);
+    house_face(x, y, w, h, &th, 1);
+    screw((float)x + 8, (float)y + 8); screw((float)(x + w - 9), (float)y + 8);
+    screw((float)x + 8, (float)(y + h - 9)); screw((float)(x + w - 9), (float)(y + h - 9));
+    dr_text_c(x + w / 2, y + 9, d->name, 2, title_ink(&th), 1.f);
+    dr_text_r(x + w - 16, y + 223, MAKER[th.house], 1, st->ink, 0.55f);
     int sp = u->sel_param < d->nparams ? u->sel_param : 0;
     /* the module's little screen: the setting being turned */
     oled(x + 22, y + 36, w - 44, 40);
@@ -420,27 +599,28 @@ static void settings(const UiState *u)
         float cx, cy, r;
         if (q < 2) { cx = (float)x + (q ? 172.f : 64.f); cy = (float)y + 110.f; r = 21.f; }
         else { cx = (float)x + 40.f + 52.f * (float)(q - 2); cy = (float)y + 182.f; r = 11.f; }
-        knob(cx, cy, r, engine_knob(u->sel_slot, q), st->cap, st->ink, q == sp, 1);
-        dr_text_c((int)cx, (int)(cy + r + 8), d->p[q].name, 1, st->ink, q == sp ? 1.f : 0.65f);
+        knob(cx, cy, r, engine_knob(u->sel_slot, q), th.caps[q], st->ink, q == sp, th.skirt);
+        label_c(&th, (int)cx, (int)(cy + r + 8), d->p[q].name, 1, q == sp ? 1.f : 0.7f);
     }
     /* on / off and the X action */
     int on = engine_on(u->sel_slot), ringing = engine_ringing(u->sel_slot);
     led((float)(x + 30), (float)(y + 226), RED, on ? 1.f : ringing ? 0.4f : 0.f);
     dr_text(x + 40, y + 223, on ? "ON" : ringing ? "RINGING OUT" : "OFF", 1, st->ink, 0.85f);
+    (void)st;
     const char *a = d->action ? d->action : d->tap_param >= 0 ? "TAP" : NULL;
-    dr_blend(x + 6, y + h - 54, w - 12, 46, panel_tone(st), 1.f);
-    jack((float)(x + 30), (float)(y + h - 22));
-    jack((float)(x + w - 30), (float)(y + h - 22));
+    dr_blend(x + 6, y + h - 54, w - 12, 46, th.house == H_WEST ? col(30, 28, 30) : panel_tone(st), 1.f);
+    jack_io((float)(x + 30), (float)(y + h - 22), 0);
+    jack_io((float)(x + w - 30), (float)(y + h - 22), 1);
     dr_text_c(x + 30, y + h - 46, "IN", 1, st->ink, 0.7f);
     dr_text_c(x + w - 30, y + h - 46, "OUT", 1, st->ink, 0.7f);
     if (a) {
         char lb[24];
         snprintf(lb, sizeof(lb), "X %s", a);
         dr_text_c(x + w / 2, y + h - 46, lb, 1, st->ink, 0.85f);
-        button((float)(x + w / 2), (float)(y + h - 24), st->accent, engine_action_active(u->sel_slot));
+        button((float)(x + w / 2), (float)(y + h - 24), col(225, 60, 50), engine_action_active(u->sel_slot));
     } else {
         dr_text_c(x + w / 2, y + h - 46, "CV", 1, st->ink, 0.55f);
-        jack((float)(x + w / 2), (float)(y + h - 22));
+        jack_io((float)(x + w / 2), (float)(y + h - 22), 2);
     }
     footer(u, d->about, G_UP G_DOWN " KNOB   " G_LEFT G_RIGHT " TURN   Y RESET   A ON/OFF   B BACK");
 }
@@ -482,7 +662,7 @@ static void picker(const UiState *u)
         int x = X0 + 2 + (i - first) * mw, s = i == u->pick_item;
         float k[3];
         for (int p = 0; p < 3; p++) k[p] = p < list[i]->nparams ? fx_param_default_knob(&list[i]->p[p]) : 0.f;
-        fx_module(x, MOD_Y + 14 - (s ? 6 : 0), mw - 2, MOD_H - 14, list[i], k, 1, 0, 0, s ? 0.5f + 0.5f * sinf((float)u->t * 3.f) : 0.f, s, u->t);
+        fx_module(x, MOD_Y + 4 - (s ? 6 : 0), mw - 2, MOD_H - 4, list[i], k, 1, 0, 0, s ? 0.5f + 0.5f * sinf((float)u->t * 3.f) : 0.f, s, u->t);
     }
     if (first > 0) dr_text(3, MOD_Y + MOD_H / 2, G_LEFT, 1, WARM, 1.f);
     if (first + per < n) dr_text(SCR_W - 9, MOD_Y + MOD_H / 2, G_RIGHT, 1, WARM, 1.f);

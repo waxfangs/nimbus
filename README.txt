@@ -21,17 +21,33 @@ THE RACK
 The screen is a small modular synth case. Your sound comes in through the
 IN module on the left, runs down patch cables through the six effect
 modules and leaves through the OUT module on the right. IN and OUT each
-have a column of meter lights. Every kind of effect has its own faceplate:
-black with blue knobs for reverbs, brushed metal for delays, purple for
-modulation, metal with orange knobs for filters, cream for textures, black
-and yellow for dynamics, dark green for the strange ones. On each module
-the big knob and the two small ones are its first three settings, the
-switch and red light show whether it's on, and the three small lights show
-how much sound is going through it. Effects with an X action (freeze, hold,
-tap) have a button on the jack panel that lights up.
-Adjusting an effect pulls its module out of the case, with a little screen
-showing the setting you're turning. New modules come from the catalogue,
-and your patches are kept on the MEMORY module.
+have a column of meter lights.
+
+Every module comes from one of eight made-up makers, each with its own
+house style (inspired by real modular makers, not copies of them):
+  SILVERLINE  calm brushed aluminium     the spacious, gentle effects
+  WESTWIND    cream, dark sections and   the strange and playful ones
+              a different coloured knob
+  IRONWORKS   black, pinstripes, a red   the heavy ones
+              corner mark
+  CLEARFIELD  black, crisp type and a    the practical tools
+              coloured title band
+  LANTERN     black with line drawings   the magical ones (FREEZE,
+              and a ring that lights up  INFINITE, SHIMMER ...)
+  MAGNETIC    brushed steel like a tape  the vintage ones, with a VU
+              deck                       meter that moves with the sound
+  STANDARD    plain grey, coloured caps  the classics
+  NEBULA      bold colours and shapes    the loud, fun ones
+The thin coloured stripe along each module's top shows its kind (blue for
+reverbs, teal for delays and so on). Jacks are coloured by job: audio in
+yellow, audio out green, CV blue; the red button is the X action.
+
+On each module the big knob and the two small ones are its first three
+settings, the switch and red light show whether it's on, and the three
+small lights show how much sound is going through it. Adjusting an effect
+pulls its module out of the case, with a little screen showing the
+setting you're turning. New modules come from the catalogue, and your
+patches are kept on the MEMORY module.
 
 COMING FROM TACKLEBOX OR NIMBUS
 RACK is the new name for Tacklebox (and Nimbus before it). On its first
