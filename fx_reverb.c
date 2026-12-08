@@ -405,3 +405,63 @@ const FxDef FX_SPRING = {
     .has_tail = 1, .tap_param = -1, .load = 0.2f,
     .create = spring_create, .destroy = spring_destroy, .process = spring_process, .reset = spring_reset,
 };
+
+/* ======================= INFINITE ======================= */
+/* A long reverb that X can hold forever: the tail stops decaying and becomes
+ * a pad you play over. Press X again to let it fade. */
+
+typedef struct {
+    RvCore c;
+    volatile int held;
+    float in_g;
+} Infinite;
+
+static void *inf_create(float sr)
+{
+    Infinite *f = calloc(1, sizeof(Infinite));
+    if (!f) return NULL;
+    if (!rv_init(&f->c, sr)) { rv_free(&f->c); free(f); return NULL; }
+    f->in_g = 1.f;
+    return f;
+}
+static void inf_destroy(void *st) { Infinite *f = st; rv_free(&f->c); free(f); }
+static void inf_reset(void *st) { Infinite *f = st; rv_clear(&f->c); f->held = 0; f->in_g = 1.f; }
+static void inf_act(void *st) { Infinite *f = st; f->held = !f->held; }
+static void inf_bypass(void *st) { ((Infinite *)st)->held = 0; }
+static int  inf_active(void *st) { return ((Infinite *)st)->held; }
+
+static void inf_process(void *st, float *l, float *r, int n, const float *v)
+{
+    Infinite *f = st;
+    /* v: decay, size, tone, mix */
+    rv_setup(&f->c, v[0], v[1], v[2], 0.45f, 20.f);
+    if (f->held) {   /* nothing leaves the tank and nothing new goes in */
+        for (int k = 0; k < RV_N; k++) f->c.g[k] = 1.f;
+        f->c.damp = 1.f;
+    }
+    float step = 1.f / (0.08f * f->c.sr);
+    float dry, wet;
+    mix_gains(v[3], &dry, &wet);
+    for (int i = 0; i < n; i++) {
+        if (f->held) { f->in_g -= step; if (f->in_g < 0.f) f->in_g = 0.f; }
+        else { f->in_g += step; if (f->in_g > 1.f) f->in_g = 1.f; }
+        float ol, orr;
+        rv_tick(&f->c, l[i] * f->in_g, r[i] * f->in_g, 0.f, &ol, &orr);
+        l[i] = l[i] * dry + ol * wet;
+        r[i] = r[i] * dry + orr * wet;
+    }
+}
+
+const FxDef FX_INFINITE = {
+    .key = "infinite", .name = "INFINITE", .about = "X holds the reverb forever as a pad",
+    .category = CAT_REVERB, .nparams = 4,
+    .p = {
+        { "DECAY", 2.f, 60.f, 20.f, CURVE_EXP, UNIT_SEC },
+        { "SIZE",  0.f, 1.f, 0.85f, CURVE_LIN, UNIT_PCT },
+        { "TONE",  1200.f, 12000.f, 5000.f, CURVE_EXP, UNIT_HZ },
+        { "MIX",   0.f, 1.f, 0.5f, CURVE_LIN, UNIT_PCT },
+    },
+    .has_tail = 1, .tap_param = -1, .action = "HOLD", .load = 1.0f,
+    .create = inf_create, .destroy = inf_destroy, .process = inf_process, .reset = inf_reset,
+    .act = inf_act, .bypass = inf_bypass, .active = inf_active,
+};

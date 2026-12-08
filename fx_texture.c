@@ -329,3 +329,45 @@ const FxDef FX_RADIO = {
     .has_tail = 0, .tap_param = -1, .load = 0.1f,
     .create = radio_create, .destroy = radio_destroy, .process = radio_process, .reset = radio_reset,
 };
+
+/* ======================= WARMTH ======================= */
+/* Gentle tube-style saturation: rounder, thicker, a little glow on top. */
+
+typedef struct { float sr, lp_l, lp_r, dc_xl, dc_yl, dc_xr, dc_yr; } Warmth;
+
+static void *warmth_create(float sr) { Warmth *w = calloc(1, sizeof(Warmth)); if (w) w->sr = sr; return w; }
+static void warmth_destroy(void *st) { free(st); }
+static void warmth_reset(void *st) { Warmth *w = st; float sr = w->sr; memset(w, 0, sizeof(*w)); w->sr = sr; }
+
+static void warmth_process(void *st, float *l, float *r, int n, const float *v)
+{
+    Warmth *w = st;
+    /* v: drive, bias, tone, level db */
+    float g = 1.f + v[0] * 9.f, comp = 1.f / sqrtf(g);
+    float b = v[1] * 0.4f, b0 = soft_clip(b);
+    float a = onepole_coef(v[2], w->sr), lvl = db_to_gain(v[3]);
+    for (int i = 0; i < n; i++) {
+        /* the bias makes it lopsided, like a valve: even harmonics, warmer */
+        float yl = (soft_clip(l[i] * g + b) - b0) * comp;
+        float yr = (soft_clip(r[i] * g + b) - b0) * comp;
+        w->dc_yl = yl - w->dc_xl + 0.999f * w->dc_yl; w->dc_xl = yl;
+        w->dc_yr = yr - w->dc_xr + 0.999f * w->dc_yr; w->dc_xr = yr;
+        w->lp_l += a * (w->dc_yl - w->lp_l);
+        w->lp_r += a * (w->dc_yr - w->lp_r);
+        l[i] = w->lp_l * lvl;
+        r[i] = w->lp_r * lvl;
+    }
+}
+
+const FxDef FX_WARMTH = {
+    .key = "warmth", .name = "WARMTH", .about = "Gentle tube saturation: round and thick",
+    .category = CAT_TEXTURE, .nparams = 4,
+    .p = {
+        { "DRIVE", 0.f, 1.f, 0.35f, CURVE_LIN, UNIT_PCT },
+        { "BIAS",  0.f, 1.f, 0.3f, CURVE_LIN, UNIT_PCT },
+        { "TONE",  2000.f, 18000.f, 9000.f, CURVE_EXP, UNIT_HZ },
+        { "LEVEL", -12.f, 6.f, 0.f, CURVE_LIN, UNIT_DB },
+    },
+    .has_tail = 0, .tap_param = -1, .load = 0.03f,
+    .create = warmth_create, .destroy = warmth_destroy, .process = warmth_process, .reset = warmth_reset,
+};

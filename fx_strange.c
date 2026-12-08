@@ -480,3 +480,205 @@ const FxDef FX_DOPPLER = {
     .has_tail = 0, .tap_param = 0, .load = 0.12f,
     .create = dop_create, .destroy = dop_destroy, .process = dop_process, .reset = dop_reset,
 };
+
+/* ======================= STUTTER ======================= */
+/* Now and then, the slice you just played is caught and repeated: glitchy
+ * echoes, backwards flips, half-speed drops. */
+
+static const char *const ST_MODES[] = { "REPEAT", "REVERSE", "HALF SPEED", "DOUBLE" };
+
+typedef struct {
+    float sr;
+    Delay dl, dr;
+    long t;            /* samples written so far */
+    int count;
+    int on, reps;
+    long cap;          /* where the caught slice starts */
+    float len, pos, g;
+    Rng rng;
+} Stutter;
+
+static void *stut_create(float sr)
+{
+    Stutter *s = calloc(1, sizeof(Stutter));
+    if (!s) return NULL;
+    if (!delay_init(&s->dl, (int)(9.f * sr)) || !delay_init(&s->dr, (int)(9.f * sr))) {
+        delay_free(&s->dl); delay_free(&s->dr); free(s); return NULL;
+    }
+    s->sr = sr;
+    rng_seed(&s->rng, 0x57077);
+    return s;
+}
+static void stut_destroy(void *st) { Stutter *s = st; delay_free(&s->dl); delay_free(&s->dr); free(s); }
+static void stut_reset(void *st) { Stutter *s = st; delay_clear(&s->dl); delay_clear(&s->dr); s->on = 0; s->g = 0; }
+
+static void stut_process(void *st, float *l, float *r, int n, const float *v)
+{
+    Stutter *s = st;
+    /* v: slice ms, chance, repeats, mode, mix */
+    int len = (int)(v[0] * s->sr / 1000.f);
+    if (len < 64) len = 64;
+    int mode = (int)v[3];
+    float fade = 0.004f * s->sr, gstep = 1.f / (0.006f * s->sr);
+    float dry, wet;
+    mix_gains(v[4], &dry, &wet);
+    for (int i = 0; i < n; i++) {
+        delay_write(&s->dl, l[i]);
+        delay_write(&s->dr, r[i]);
+        s->t++;
+        if (++s->count >= len) {   /* a slice boundary */
+            s->count = 0;
+            if (s->on) { if (--s->reps <= 0) s->on = 0; else s->pos = 0; }
+            else if (rng_f(&s->rng) < v[1]) {
+                s->on = 1;
+                s->reps = (int)v[2];
+                s->cap = s->t - len;
+                s->len = (float)len;
+                s->pos = 0;
+            }
+        }
+        float yl = l[i], yr = r[i];
+        if (s->on || s->g > 0.f) {
+            float p = s->pos, src;
+            switch (mode) {
+            case 1:  src = s->len - 1.f - p; break;
+            case 2:  src = p * 0.5f; break;
+            case 3:  src = fmodf(p * 2.f, s->len); break;
+            default: src = p; break;
+            }
+            float d = (float)(s->t - s->cap) - src;
+            float w = fminf(1.f, fminf(p / fade, (s->len - p) / fade));
+            if (w < 0.f) w = 0.f;
+            float ll = delay_read(&s->dl, clampf(d, 1.f, (float)delay_size(&s->dl) - 4.f)) * w;
+            float rr = delay_read(&s->dr, clampf(d, 1.f, (float)delay_size(&s->dr) - 4.f)) * w;
+            if (s->on) { s->g += gstep; if (s->g > 1.f) s->g = 1.f; } else { s->g -= gstep; if (s->g < 0.f) s->g = 0.f; }
+            yl = yl * (1.f - s->g) + ll * s->g;
+            yr = yr * (1.f - s->g) + rr * s->g;
+            if (s->on) s->pos += 1.f;
+        }
+        l[i] = l[i] * dry + yl * wet;
+        r[i] = r[i] * dry + yr * wet;
+    }
+}
+
+const FxDef FX_STUTTER = {
+    .key = "stutter", .name = "STUTTER", .about = "Catches slices and repeats them: glitches",
+    .category = CAT_STRANGE, .nparams = 5,
+    .p = {
+        { "SLICE",   30.f, 1000.f, 180.f, CURVE_EXP, UNIT_MS },
+        { "CHANCE",  0.f, 1.f, 0.35f, CURVE_LIN, UNIT_PCT },
+        { "REPEATS", 2.f, 8.f, 4.f, CURVE_LIN, UNIT_INT },
+        { "MODE",    0.f, 3.f, 0.f, CURVE_LIN, UNIT_LABEL, ST_MODES, 4 },
+        { "MIX",     0.f, 1.f, 1.f, CURVE_LIN, UNIT_PCT },
+    },
+    .has_tail = 0, .tap_param = 0, .load = 0.05f,
+    .create = stut_create, .destroy = stut_destroy, .process = stut_process, .reset = stut_reset,
+};
+
+/* ======================= HARMONY ======================= */
+/* Two extra voices a set interval away: fifths, octaves, thirds. */
+
+static const char *const HARM_STEPS[] = { "-OCTAVE", "-FIFTH", "-FOURTH", "+MIN 3RD", "+MAJ 3RD", "+FOURTH", "+FIFTH", "+OCTAVE", "OFF" };
+static const float HARM_RATIO[] = { 0.5f, 0.6674199f, 0.7491535f, 1.1892071f, 1.2599210f, 1.3348399f, 1.4983071f, 2.f, 0.f };
+
+typedef struct { float sr; PitchShift a, b; } Harmony;
+
+static void *harm_create(float sr)
+{
+    Harmony *h = calloc(1, sizeof(Harmony));
+    if (!h) return NULL;
+    if (!pitch_init(&h->a, 0.08f * sr) || !pitch_init(&h->b, 0.083f * sr)) {
+        delay_free(&h->a.d); delay_free(&h->b.d); free(h); return NULL;
+    }
+    h->sr = sr;
+    return h;
+}
+static void harm_destroy(void *st) { Harmony *h = st; delay_free(&h->a.d); delay_free(&h->b.d); free(h); }
+static void harm_reset(void *st) { Harmony *h = st; delay_clear(&h->a.d); delay_clear(&h->b.d); }
+
+static void harm_process(void *st, float *l, float *r, int n, const float *v)
+{
+    Harmony *h = st;
+    /* v: voice a, voice b, detune cents, mix */
+    int ia = (int)v[0], ib = (int)v[1];
+    if (ia < 0 || ia > 8) ia = 8;
+    if (ib < 0 || ib > 8) ib = 8;
+    float ra = HARM_RATIO[ia] * exp2f(v[2] / 1200.f), rb = HARM_RATIO[ib] * exp2f(-v[2] / 1200.f);
+    float dry, wet;
+    mix_gains(v[3], &dry, &wet);
+    for (int i = 0; i < n; i++) {
+        float x = (l[i] + r[i]) * 0.5f;
+        float ya = ia < 8 ? pitch_tick(&h->a, x, ra) : 0.f;
+        float yb = ib < 8 ? pitch_tick(&h->b, x, rb) : 0.f;
+        l[i] = l[i] * dry + (ya * 0.85f + yb * 0.45f) * wet;
+        r[i] = r[i] * dry + (yb * 0.85f + ya * 0.45f) * wet;
+    }
+}
+
+const FxDef FX_HARMONY = {
+    .key = "harmony", .name = "HARMONY", .about = "Adds voices a fifth, octave or third away",
+    .category = CAT_STRANGE, .nparams = 4,
+    .p = {
+        { "VOICE A", 0.f, 8.f, 6.f, CURVE_LIN, UNIT_LABEL, HARM_STEPS, 9 },
+        { "VOICE B", 0.f, 8.f, 7.f, CURVE_LIN, UNIT_LABEL, HARM_STEPS, 9 },
+        { "DETUNE",  0.f, 30.f, 8.f, CURVE_LIN, UNIT_CENTS },
+        { "MIX",     0.f, 1.f, 0.45f, CURVE_LIN, UNIT_PCT },
+    },
+    .has_tail = 0, .tap_param = -1, .load = 0.15f,
+    .create = harm_create, .destroy = harm_destroy, .process = harm_process, .reset = harm_reset,
+};
+
+/* ======================= SUB OCTAVE ======================= */
+/* A deep shadow one (and two) octaves below whatever you play. */
+
+typedef struct { float sr; PitchShift o1, o2; float pre1, pre2, post1, post2; } SubOct;
+
+static void *sub_create(float sr)
+{
+    SubOct *s = calloc(1, sizeof(SubOct));
+    if (!s) return NULL;
+    if (!pitch_init(&s->o1, 0.12f * sr) || !pitch_init(&s->o2, 0.2f * sr)) {
+        delay_free(&s->o1.d); delay_free(&s->o2.d); free(s); return NULL;
+    }
+    s->sr = sr;
+    return s;
+}
+static void sub_destroy(void *st) { SubOct *s = st; delay_free(&s->o1.d); delay_free(&s->o2.d); free(s); }
+static void sub_reset(void *st)
+{
+    SubOct *s = st;
+    delay_clear(&s->o1.d); delay_clear(&s->o2.d);
+    s->pre1 = s->pre2 = s->post1 = s->post2 = 0;
+}
+
+static void sub_process(void *st, float *l, float *r, int n, const float *v)
+{
+    SubOct *s = st;
+    /* v: sub 1, sub 2, tone, dry */
+    float a_pre = onepole_coef(900.f, s->sr), a_post = onepole_coef(v[2], s->sr);
+    for (int i = 0; i < n; i++) {
+        float x = (l[i] + r[i]) * 0.5f;
+        s->pre1 += a_pre * (x - s->pre1);
+        s->pre2 += a_pre * (s->pre1 - s->pre2);
+        float y = pitch_tick(&s->o1, s->pre2, 0.5f) * v[0] * 1.1f;
+        if (v[1] > 0.001f) y += pitch_tick(&s->o2, s->pre2, 0.25f) * v[1] * 1.1f;
+        s->post1 += a_post * (y - s->post1);
+        s->post2 += a_post * (s->post1 - s->post2);
+        float sub = soft_clip(s->post2);
+        l[i] = l[i] * v[3] + sub;
+        r[i] = r[i] * v[3] + sub;
+    }
+}
+
+const FxDef FX_SUB_OCTAVE = {
+    .key = "sub_octave", .name = "SUB OCTAVE", .about = "A deep drone an octave beneath",
+    .category = CAT_STRANGE, .nparams = 4,
+    .p = {
+        { "SUB 1", 0.f, 1.f, 0.8f, CURVE_LIN, UNIT_PCT },
+        { "SUB 2", 0.f, 1.f, 0.f, CURVE_LIN, UNIT_PCT },
+        { "TONE",  100.f, 2000.f, 500.f, CURVE_EXP, UNIT_HZ },
+        { "DRY",   0.f, 1.f, 1.f, CURVE_LIN, UNIT_PCT },
+    },
+    .has_tail = 0, .tap_param = -1, .load = 0.12f,
+    .create = sub_create, .destroy = sub_destroy, .process = sub_process, .reset = sub_reset,
+};

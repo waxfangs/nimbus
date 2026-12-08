@@ -261,6 +261,40 @@ static int factory_more(void)
     FX(1, "swell", 1, 1.5f, 0.5f, 1.f, D, D, D);
     FX(2, "vibrato", 1, 0.6f, 0.15f, 1, 0.6f, D, D);
     FX(3, "bloom", 1, 16, 3, 4000, 0.5f, D, D);
+
+    /* batch 3
+     * INFINITE: decay size tone mix          TILT EQ: tilt pivot level
+     * CUT: low high slope                    WARMTH: drive bias tone level
+     * ROTARY: speed ramp depth mix           STUTTER: slice chance repeats mode mix
+     * HARMONY: voice a, voice b, detune, mix SUB OCTAVE: sub1 sub2 tone dry
+     * CHOIR: vowel voices breath move mix */
+    p = fresh(23, "ETERNAL");   /* press X on Infinite to hold the pad */
+    FX(0, "chorus", 1, 0.25f, 0.4f, 0.8f, 0.35f, D, D);
+    FX(1, "infinite", 1, 25, 0.9f, 4500, 0.45f, D, D);
+
+    p = fresh(24, "GHOST CHOIR");
+    FX(0, "choir", 1, 0, 0.6f, 0.3f, 0.35f, 0.7f, D);
+    FX(1, "hall", 1, 12, 0.9f, 40, 4500, 0.5f, 0.5f);
+
+    p = fresh(25, "DEEP DRONE");
+    FX(0, "sub_octave", 1, 0.6f, 0.25f, 450, 1.f, D, D);
+    FX(1, "tape_age", 1, 0.3f, 0.2f, 0.25f, 0.4f, 0.1f, D);
+    FX(2, "hall", 1, 14, 0.9f, 30, 3500, 0.5f, 0.4f);
+
+    p = fresh(26, "ORGAN ROOM");
+    FX(0, "warmth", 1, 0.45f, 0.35f, 8000, -2, D, D);
+    FX(1, "rotary", 1, 0, 1.5f, 0.7f, 1.f, D, D);
+    FX(2, "spring", 1, 1.8f, 0.5f, 4000, 0.3f, D, D);
+
+    p = fresh(27, "GLITCH GARDEN");
+    FX(0, "stutter", 1, 180, 0.3f, 4, 1, 0.9f, D);
+    FX(1, "ping_pong", 1, 360, 0.45f, 5000, 1.f, 0.35f, D);
+    FX(2, "plate", 1, 4, 20, 8000, 0.35f, D, D);
+
+    p = fresh(28, "HARMONIC HALO");
+    FX(0, "harmony", 1, 6, 7, 8, 0.3f, D, D);
+    FX(1, "cut", 1, 120, 9000, 0, D, D, D);
+    FX(2, "bloom", 1, 14, 2, 5000, 0.32f, D, D);
     return added;
 }
 #undef FX

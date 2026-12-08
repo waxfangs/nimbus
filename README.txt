@@ -26,8 +26,8 @@ A                   slot menu: SETTINGS, CHANGE EFFECT, MOVE, ON/OFF, REMOVE
                     (on an empty slot, A goes straight to the effect list)
 B                   effect on / off (tails ring out)
 Down                adjust its settings
-X                   tap tempo (delays, Tide), or the effect's action
-                    (Freeze: catch the sound / let it go)
+X                   tap tempo, or the effect's action
+                    (Freeze: catch / let go, Infinite: hold / release)
 
 Adjusting settings
 Up / Down           choose a setting
@@ -61,6 +61,7 @@ Reverb      HALL        a deep, softly moving space
             PLATE       bright, smooth studio shine
             BLOOM       a reverb that swells in slowly behind you
             SPRING      drippy, boingy amp-style spring tank
+            INFINITE    X holds the reverb forever as a pad
 Delay       TAPE ECHO   warm repeats on a wobbling tape loop
             REVERSE     plays what you just played backwards
             PING-PONG   echoes that bounce left and right
@@ -73,13 +74,17 @@ Modulation  CHORUS      lush three-voice ensemble
             TREMOLO     pulsing volume, from shimmer to throb
             FLANGER     jet-plane whoosh and metallic sweeps
             VIBRATO     wavering pitch, from gentle to seasick
+            ROTARY      a spinning organ-speaker swirl
 Filter      DRIFT       resonant filter that wanders on its own
             VOWEL       makes the synth sing A, E, I, O, U
             ENVELOPE    a filter that opens the harder you play
+            TILT EQ     one control from darker to brighter
+            CUT         low and high cut: clear mud, tame fizz
 Texture     TAPE AGE    a worn cassette: wobble, warmth and hiss
             BITCRUSH    crunchy, low-fi digital grit
             VINYL DUST  an old record: crackle, pops and warp
             RADIO       a distant station fading under static
+            WARMTH      gentle tube saturation: round and thick
 Dynamics    SWELL       every note fades in like a bowed string
             COMPRESSOR  evens out the level for smooth pads
 Strange     FREEZE      X catches the sound and holds it forever
@@ -88,9 +93,13 @@ Strange     FREEZE      X catches the sound and holds it forever
             RING MOD    metallic, bell-like tones
             BLUR        smears notes into each other like wet paint
             DOPPLER     the sound passes by you like a train
+            STUTTER     catches slices and repeats them: glitches
+            HARMONY     adds voices a fifth, octave or third away
+            SUB OCTAVE  a deep drone an octave beneath
+            CHOIR       turns the synth into ghostly voices
 
 PATCHES
-30 patch slots; the first 23 come set up. New starter patches only ever
+30 patch slots; the first 29 come set up. New starter patches only ever
 go into empty slots, so your own saved patches are never overwritten. A * after the patch name means
 you've changed something since loading it. Patches live in patches.txt
 (plain text, safe to back up). Nimbus also remembers exactly where you

@@ -400,3 +400,83 @@ const FxDef FX_VIBRATO = {
     .has_tail = 0, .tap_param = -1, .load = 0.08f,
     .create = vib_create, .destroy = vib_destroy, .process = vib_process, .reset = vib_reset,
 };
+
+/* ======================= ROTARY ======================= */
+/* A spinning organ speaker: a horn for the highs and a drum for the lows,
+ * each whirling at its own speed, speeding up and slowing down with weight. */
+
+static const char *const ROT_SPEEDS[] = { "SLOW", "FAST" };
+
+typedef struct {
+    float sr;
+    Delay hl, hr, dl, dr;
+    float xo_l, xo_r;          /* crossover lowpass */
+    float h_ph, d_ph, h_hz, d_hz;
+} Rotary;
+
+static void *rot_create(float sr)
+{
+    Rotary *r = calloc(1, sizeof(Rotary));
+    if (!r) return NULL;
+    int n = (int)(0.01f * sr);
+    if (!delay_init(&r->hl, n) || !delay_init(&r->hr, n) || !delay_init(&r->dl, n) || !delay_init(&r->dr, n)) {
+        delay_free(&r->hl); delay_free(&r->hr); delay_free(&r->dl); delay_free(&r->dr); free(r); return NULL;
+    }
+    r->sr = sr;
+    r->h_hz = 0.8f; r->d_hz = 0.67f;
+    r->d_ph = 0.3f;
+    return r;
+}
+static void rot_destroy(void *st) { Rotary *r = st; delay_free(&r->hl); delay_free(&r->hr); delay_free(&r->dl); delay_free(&r->dr); free(r); }
+static void rot_reset(void *st)
+{
+    Rotary *r = st;
+    delay_clear(&r->hl); delay_clear(&r->hr); delay_clear(&r->dl); delay_clear(&r->dr);
+    r->xo_l = r->xo_r = 0;
+}
+
+static void rot_process(void *st, float *l, float *r_, int n, const float *v)
+{
+    Rotary *r = st;
+    /* v: speed, ramp s, depth, mix */
+    int fast = (int)v[0] == 1;
+    float ht = fast ? 6.7f : 0.8f, dt = fast ? 5.8f : 0.67f;
+    float hk = 1.f - expf(-1.f / (v[1] * r->sr)), dk = 1.f - expf(-1.f / (v[1] * 1.6f * r->sr));
+    float depth = v[2], a = onepole_coef(800.f, r->sr);
+    float hd = 0.0006f * r->sr * depth, dd = 0.0003f * r->sr * depth;
+    float dry, wet;
+    mix_gains(v[3], &dry, &wet);
+    for (int i = 0; i < n; i++) {
+        r->h_hz += (ht - r->h_hz) * hk;
+        r->d_hz += (dt - r->d_hz) * dk;
+        r->h_ph += r->h_hz / r->sr; if (r->h_ph >= 1.f) r->h_ph -= 1.f;
+        r->d_ph += r->d_hz / r->sr; if (r->d_ph >= 1.f) r->d_ph -= 1.f;
+        float x = (l[i] + r_[i]) * 0.5f;
+        r->xo_l += a * (x - r->xo_l);
+        float lo = r->xo_l, hi = x - lo;
+        delay_write(&r->hl, hi); delay_write(&r->hr, hi);
+        delay_write(&r->dl, lo); delay_write(&r->dr, lo);
+        float hs = sinf(TAU * r->h_ph), hc = cosf(TAU * r->h_ph);
+        float ds = sinf(TAU * r->d_ph), dc = cosf(TAU * r->d_ph);
+        /* each rotor: pitch wobble (moving toward/away), loudness and side-to-side */
+        float h_l = delay_read(&r->hl, 2.f + hd * (1.f + hc)) * (1.f + 0.6f * depth * hs);
+        float h_r = delay_read(&r->hr, 2.f + hd * (1.f - hc)) * (1.f - 0.6f * depth * hs);
+        float d_l = delay_read(&r->dl, 2.f + dd * (1.f + dc)) * (1.f + 0.35f * depth * ds);
+        float d_r = delay_read(&r->dr, 2.f + dd * (1.f - dc)) * (1.f - 0.35f * depth * ds);
+        l[i] = l[i] * dry + (h_l + d_l) * wet;
+        r_[i] = r_[i] * dry + (h_r + d_r) * wet;
+    }
+}
+
+const FxDef FX_ROTARY = {
+    .key = "rotary", .name = "ROTARY", .about = "A spinning organ-speaker swirl",
+    .category = CAT_MOD, .nparams = 4,
+    .p = {
+        { "SPEED", 0.f, 1.f, 0.f, CURVE_LIN, UNIT_LABEL, ROT_SPEEDS, 2 },
+        { "RAMP",  0.2f, 5.f, 1.5f, CURVE_EXP, UNIT_SEC },
+        { "DEPTH", 0.f, 1.f, 0.7f, CURVE_LIN, UNIT_PCT },
+        { "MIX",   0.f, 1.f, 1.f, CURVE_LIN, UNIT_PCT },
+    },
+    .has_tail = 0, .tap_param = -1, .load = 0.1f,
+    .create = rot_create, .destroy = rot_destroy, .process = rot_process, .reset = rot_reset,
+};

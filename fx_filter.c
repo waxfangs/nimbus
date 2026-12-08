@@ -225,3 +225,208 @@ const FxDef FX_ENVELOPE = {
     .has_tail = 0, .tap_param = -1, .load = 0.12f,
     .create = envf_create, .destroy = envf_destroy, .process = envf_process, .reset = envf_reset,
 };
+
+/* ======================= TILT EQ ======================= */
+/* One control from darker to brighter: lows go up as highs go down. */
+
+typedef struct { float sr, lp_l, lp_r; } Tilt;
+
+static void *tilt_create(float sr) { Tilt *t = calloc(1, sizeof(Tilt)); if (t) t->sr = sr; return t; }
+static void tilt_destroy(void *st) { free(st); }
+static void tilt_reset(void *st) { Tilt *t = st; t->lp_l = t->lp_r = 0; }
+
+static void tilt_process(void *st, float *l, float *r, int n, const float *v)
+{
+    Tilt *t = st;
+    /* v: tilt db (+ = brighter), pivot hz, level db */
+    float a = onepole_coef(v[1], t->sr);
+    float lvl = db_to_gain(v[2]);
+    float gl = db_to_gain(-v[0] * 0.5f) * lvl, gh = db_to_gain(v[0] * 0.5f) * lvl;
+    for (int i = 0; i < n; i++) {
+        t->lp_l += a * (l[i] - t->lp_l);
+        t->lp_r += a * (r[i] - t->lp_r);
+        l[i] = t->lp_l * gl + (l[i] - t->lp_l) * gh;
+        r[i] = t->lp_r * gl + (r[i] - t->lp_r) * gh;
+    }
+}
+
+const FxDef FX_TILT = {
+    .key = "tilt", .name = "TILT EQ", .about = "One control from darker to brighter",
+    .category = CAT_FILTER, .nparams = 3,
+    .p = {
+        { "TILT",  -12.f, 12.f, 0.f, CURVE_LIN, UNIT_DB },
+        { "PIVOT", 200.f, 3000.f, 800.f, CURVE_EXP, UNIT_HZ },
+        { "LEVEL", -12.f, 6.f, 0.f, CURVE_LIN, UNIT_DB },
+    },
+    .has_tail = 0, .tap_param = -1, .load = 0.02f,
+    .create = tilt_create, .destroy = tilt_destroy, .process = tilt_process, .reset = tilt_reset,
+};
+
+/* ======================= CUT ======================= */
+/* Low cut and high cut, to clear out mud or tame fizz. */
+
+static const char *const CUT_SLOPES[] = { "GENTLE", "STEEP" };
+
+typedef struct { float sr; Svf hp[2][2], lp[2][2]; float last_lo, last_hi; } Cut;
+
+static void *cut_create(float sr)
+{
+    Cut *c = calloc(1, sizeof(Cut));
+    if (!c) return NULL;
+    c->sr = sr;
+    c->last_lo = c->last_hi = -1;
+    return c;
+}
+static void cut_destroy(void *st) { free(st); }
+static void cut_reset(void *st)
+{
+    Cut *c = st;
+    for (int a = 0; a < 2; a++) for (int b = 0; b < 2; b++) { c->hp[a][b].ic1 = c->hp[a][b].ic2 = c->lp[a][b].ic1 = c->lp[a][b].ic2 = 0; }
+}
+
+static void cut_process(void *st, float *l, float *r, int n, const float *v)
+{
+    Cut *c = st;
+    /* v: low cut hz, high cut hz, slope */
+    if (v[0] != c->last_lo || v[1] != c->last_hi) {
+        for (int a = 0; a < 2; a++) for (int b = 0; b < 2; b++) {
+            svf_set(&c->hp[a][b], v[0], 0.3f, c->sr);
+            svf_set(&c->lp[a][b], v[1], 0.3f, c->sr);
+        }
+        c->last_lo = v[0]; c->last_hi = v[1];
+    }
+    int stages = (int)v[2] == 1 ? 2 : 1;
+    int do_lo = v[0] > 21.f, do_hi = v[1] < 19900.f;
+    for (int i = 0; i < n; i++) {
+        float *io[2] = { &l[i], &r[i] };
+        for (int ch = 0; ch < 2; ch++) {
+            float x = *io[ch];
+            for (int s = 0; s < stages; s++) {
+                float hp;
+                if (do_lo) { svf_tick(&c->hp[ch][s], x, NULL, &hp); x = hp; }
+                if (do_hi) x = svf_tick(&c->lp[ch][s], x, NULL, NULL);
+            }
+            *io[ch] = x;
+        }
+    }
+}
+
+const FxDef FX_CUT = {
+    .key = "cut", .name = "CUT", .about = "Low and high cut: clear mud, tame fizz",
+    .category = CAT_FILTER, .nparams = 3,
+    .p = {
+        { "LOW CUT",  20.f, 1000.f, 20.f, CURVE_EXP, UNIT_HZ },
+        { "HIGH CUT", 1000.f, 20000.f, 20000.f, CURVE_EXP, UNIT_HZ },
+        { "SLOPE",    0.f, 1.f, 0.f, CURVE_LIN, UNIT_LABEL, CUT_SLOPES, 2 },
+    },
+    .has_tail = 0, .tap_param = -1, .load = 0.05f,
+    .create = cut_create, .destroy = cut_destroy, .process = cut_process, .reset = cut_reset,
+};
+
+/* ======================= CHOIR ======================= */
+/* Four slightly detuned, wavering voices sung through a throat of formants,
+ * with breath that follows how loud you play: ghostly voices. */
+
+static const char *const CHOIR_VOWELS[] = { "AH", "OH", "OO", "EE" };
+static const int CHOIR_FORMANT[] = { 0, 3, 4, 1 };   /* rows of FORMANTS */
+
+typedef struct {
+    float sr;
+    Delay d;
+    Wander drift[4];
+    float vph[4];
+    Svf f[2][4];
+    Wander move;
+    Rng rng;
+    float env, pos_s;
+    int count;
+} Choir;
+
+static void *choir_create(float sr)
+{
+    Choir *c = calloc(1, sizeof(Choir));
+    if (!c) return NULL;
+    if (!delay_init(&c->d, (int)(0.05f * sr))) { free(c); return NULL; }
+    c->sr = sr;
+    for (int i = 0; i < 4; i++) { wander_init(&c->drift[i], 0xC40 + i); c->vph[i] = 0.25f * i; }
+    wander_init(&c->move, 0xC4F);
+    rng_seed(&c->rng, 0xB4EA7);
+    c->pos_s = -1;
+    return c;
+}
+static void choir_destroy(void *st) { Choir *c = st; delay_free(&c->d); free(c); }
+static void choir_reset(void *st)
+{
+    Choir *c = st;
+    delay_clear(&c->d);
+    for (int a = 0; a < 2; a++) for (int k = 0; k < 4; k++) c->f[a][k].ic1 = c->f[a][k].ic2 = 0;
+    c->env = 0;
+}
+
+static void choir_process(void *st, float *l, float *r, int n, const float *v)
+{
+    Choir *c = st;
+    /* v: vowel, voices, breath, move, mix */
+    float sr = c->sr;
+    float spread = v[1] * 0.004f * sr, vib = 0.00025f * sr, breath = v[2] * 0.6f;
+    float base = (float)(int)v[0];
+    float env_a = onepole_coef(20.f, sr);
+    float dry, wet;
+    mix_gains(v[4], &dry, &wet);
+    if (c->pos_s < 0) c->pos_s = base;
+    for (int i = 0; i < n; i++) {
+        float x = (l[i] + r[i]) * 0.5f;
+        delay_write(&c->d, x);
+        c->env += (fabsf(x) - c->env) * env_a;
+        if ((c->count++ & 15) == 0) {   /* the vowel drifts a little, like breathing singers */
+            float target = clampf(base + v[3] * 1.2f * wander_step(&c->move, 16.f * 0.07f / sr), 0.f, 3.f);
+            c->pos_s += (target - c->pos_s) * 0.02f;
+            int a = (int)c->pos_s;
+            if (a > 2) a = 2;
+            float t = c->pos_s - (float)a;
+            for (int k = 0; k < 3; k++) {
+                float hz = FORMANTS[CHOIR_FORMANT[a]][k] + (FORMANTS[CHOIR_FORMANT[a + 1]][k] - FORMANTS[CHOIR_FORMANT[a]][k]) * t;
+                svf_set(&c->f[0][k], hz, 0.82f, sr);
+                svf_set(&c->f[1][k], hz * 1.02f, 0.82f, sr);
+            }
+            svf_set(&c->f[0][3], 2800.f, 0.7f, sr);   /* the "singer's formant" */
+            svf_set(&c->f[1][3], 2850.f, 0.7f, sr);
+        }
+        float vl = 0, vr = 0;
+        for (int k = 0; k < 4; k++) {
+            c->vph[k] += (4.6f + 0.35f * k) / sr;
+            if (c->vph[k] >= 1.f) c->vph[k] -= 1.f;
+            float d = 0.012f * sr + spread * (0.5f + 0.5f * wander_step(&c->drift[k], 0.15f / sr))
+                    + sinf(TAU * c->vph[k]) * vib;
+            float y = delay_read(&c->d, d);
+            if (k & 1) vr += y; else vl += y;
+        }
+        float br = rng_bi(&c->rng) * c->env * breath * 4.f;
+        float src[2] = { vl * 0.5f + br, vr * 0.5f + br };
+        float out[2];
+        for (int ch = 0; ch < 2; ch++) {
+            float y = 0, bp;
+            for (int k = 0; k < 4; k++) {
+                svf_tick(&c->f[ch][k], src[ch], &bp, NULL);
+                y += bp * c->f[ch][k].k * (k == 0 ? 1.f : k == 1 ? 0.7f : k == 2 ? 0.35f : 0.3f);
+            }
+            out[ch] = soft_clip(y * 2.2f);
+        }
+        l[i] = l[i] * dry + out[0] * wet;
+        r[i] = r[i] * dry + out[1] * wet;
+    }
+}
+
+const FxDef FX_CHOIR = {
+    .key = "choir", .name = "CHOIR", .about = "Turns the synth into ghostly voices",
+    .category = CAT_STRANGE, .nparams = 5,
+    .p = {
+        { "VOWEL",  0.f, 3.f, 0.f, CURVE_LIN, UNIT_LABEL, CHOIR_VOWELS, 4 },
+        { "VOICES", 0.f, 1.f, 0.5f, CURVE_LIN, UNIT_PCT },
+        { "BREATH", 0.f, 1.f, 0.3f, CURVE_LIN, UNIT_PCT },
+        { "MOVE",   0.f, 1.f, 0.3f, CURVE_LIN, UNIT_PCT },
+        { "MIX",    0.f, 1.f, 0.6f, CURVE_LIN, UNIT_PCT },
+    },
+    .has_tail = 0, .tap_param = -1, .load = 0.25f,
+    .create = choir_create, .destroy = choir_destroy, .process = choir_process, .reset = choir_reset,
+};
