@@ -1,4 +1,4 @@
-/* Tacklebox - delays: TAPE ECHO and REVERSE */
+/* Tacklebox - delays: TAPE ECHO, REVERSE, PING-PONG, BLUR ECHO, MULTI-TAP, PITCH ECHO, DUB ECHO, DUCK ECHO */
 #include <stdlib.h>
 #include "fx.h"
 #include "dsp.h"
@@ -453,4 +453,142 @@ const FxDef FX_PITCH_ECHO = {
     },
     .has_tail = 1, .tap_param = 0, .load = 0.25f,
     .create = pe_create, .destroy = pe_destroy, .process = pe_process, .reset = pe_reset,
+};
+
+/* ======================= DUB ECHO ======================= */
+/* Dark, saturating repeats through a narrow band, like a tape echo pushed into
+ * the red: past about 100% feedback it starts feeding on itself. */
+
+typedef struct { float sr; Delay dl, dr; float t_s; Svf bl, br; float hl, hr; Wander wow; } DubEcho;
+
+static void *dub_create(float sr)
+{
+    DubEcho *e = calloc(1, sizeof(DubEcho));
+    if (!e) return NULL;
+    if (!delay_init(&e->dl, (int)(2.1f * sr)) || !delay_init(&e->dr, (int)(2.1f * sr))) {
+        delay_free(&e->dl); delay_free(&e->dr); free(e); return NULL;
+    }
+    e->sr = sr;
+    e->t_s = -1;
+    wander_init(&e->wow, 0xD0B);
+    return e;
+}
+static void dub_destroy(void *st) { DubEcho *e = st; delay_free(&e->dl); delay_free(&e->dr); free(e); }
+static void dub_reset(void *st)
+{
+    DubEcho *e = st;
+    delay_clear(&e->dl); delay_clear(&e->dr);
+    memset(&e->bl, 0, sizeof(Svf)); memset(&e->br, 0, sizeof(Svf));
+    e->hl = e->hr = 0;
+}
+
+static void dub_process(void *st, float *l, float *r, int n, const float *v)
+{
+    DubEcho *e = st;
+    /* v: time ms, feedback, tone hz, drive, mix */
+    float target = v[0] * e->sr / 1000.f;
+    if (e->t_s < 0) e->t_s = target;
+    float glide = 1.f - expf(-1.f / (0.2f * e->sr));
+    svf_set(&e->bl, v[2], 0.35f, e->sr);
+    svf_set(&e->br, v[2], 0.35f, e->sr);
+    float fb = v[1], drive = 1.f + 3.f * v[3], hp = onepole_coef(120.f, e->sr);
+    float maxd = (float)delay_size(&e->dl) - 8.f, wd = 0.0015f * e->sr;
+    float dry, wet;
+    mix_gains(v[4], &dry, &wet);
+    for (int i = 0; i < n; i++) {
+        e->t_s += (target - e->t_s) * glide;
+        float d = clampf(e->t_s + wander_step(&e->wow, 0.5f / e->sr) * wd, 3.f, maxd);
+        float rl = delay_read_cubic(&e->dl, d), rr = delay_read_cubic(&e->dr, d);
+        float bl, br;
+        svf_tick(&e->bl, rl, &bl, NULL);
+        svf_tick(&e->br, rr, &br, NULL);
+        float ml = rl * 0.35f + bl * 1.3f, mr = rr * 0.35f + br * 1.3f;   /* mostly the band */
+        e->hl += hp * (ml - e->hl);
+        e->hr += hp * (mr - e->hr);
+        ml -= e->hl; mr -= e->hr;
+        delay_write(&e->dl, soft_clip((l[i] * 0.8f + fb * mr) * drive) / drive * 1.1f);   /* repeats cross sides */
+        delay_write(&e->dr, soft_clip((r[i] * 0.8f + fb * ml) * drive) / drive * 1.1f);
+        l[i] = l[i] * dry + ml * wet;
+        r[i] = r[i] * dry + mr * wet;
+    }
+}
+
+const FxDef FX_DUB_ECHO = {
+    .key = "dub_echo", .name = "DUB ECHO", .about = "Dark, gritty repeats that feed on themselves",
+    .category = CAT_DELAY, .nparams = 5,
+    .p = {
+        { "TIME",     60.f, 2000.f, 450.f, CURVE_EXP, UNIT_MS },
+        { "FEEDBACK", 0.f, 1.1f, 0.6f, CURVE_LIN, UNIT_PCT },
+        { "TONE",     300.f, 4000.f, 1100.f, CURVE_EXP, UNIT_HZ },
+        { "DRIVE",    0.f, 1.f, 0.4f, CURVE_LIN, UNIT_PCT },
+        { "MIX",      0.f, 1.f, 0.4f, CURVE_LIN, UNIT_PCT },
+    },
+    .has_tail = 1, .tap_param = 0, .load = 0.3f,
+    .create = dub_create, .destroy = dub_destroy, .process = dub_process, .reset = dub_reset,
+};
+
+/* ======================= DUCK ECHO ======================= */
+/* The echoes step back while you play and bloom out when you stop, so the
+ * playing stays clear and the gaps fill up. */
+
+typedef struct { float sr; Delay dl, dr; float t_s, env, g, lpl, lpr; } DuckEcho;
+
+static void *duck_create(float sr)
+{
+    DuckEcho *e = calloc(1, sizeof(DuckEcho));
+    if (!e) return NULL;
+    if (!delay_init(&e->dl, (int)(2.1f * sr)) || !delay_init(&e->dr, (int)(2.1f * sr))) {
+        delay_free(&e->dl); delay_free(&e->dr); free(e); return NULL;
+    }
+    e->sr = sr;
+    e->t_s = -1;
+    e->g = 1.f;
+    return e;
+}
+static void duck_destroy(void *st) { DuckEcho *e = st; delay_free(&e->dl); delay_free(&e->dr); free(e); }
+static void duck_reset(void *st) { DuckEcho *e = st; delay_clear(&e->dl); delay_clear(&e->dr); e->env = 0; e->g = 1; e->lpl = e->lpr = 0; }
+
+static void duck_process(void *st, float *l, float *r, int n, const float *v)
+{
+    DuckEcho *e = st;
+    /* v: time ms, feedback, duck, release ms, tone, mix */
+    float target = v[0] * e->sr / 1000.f;
+    if (e->t_s < 0) e->t_s = target;
+    float glide = 1.f - expf(-1.f / (0.1f * e->sr));
+    float ea = onepole_coef(200.f, e->sr), er = onepole_coef(8.f, e->sr);
+    float gdown = onepole_coef(30.f, e->sr), gup = 1.f - expf(-1.f / (v[3] * 0.001f * e->sr));
+    float a = onepole_coef(v[4], e->sr), depth = v[2];
+    float maxd = (float)delay_size(&e->dl) - 8.f;
+    float dry, wet;
+    mix_gains(v[5], &dry, &wet);
+    for (int i = 0; i < n; i++) {
+        e->t_s += (target - e->t_s) * glide;
+        float x = fmaxf(fabsf(l[i]), fabsf(r[i]));
+        e->env += (x - e->env) * (x > e->env ? ea : er);
+        float want = 1.f - depth * clampf((e->env - 0.008f) * 12.f, 0.f, 1.f);
+        e->g += (want - e->g) * (want < e->g ? gdown : gup);
+        float d = clampf(e->t_s, 3.f, maxd);
+        float rl = delay_read_cubic(&e->dl, d), rr = delay_read_cubic(&e->dr, d);
+        e->lpl += a * (rl - e->lpl);
+        e->lpr += a * (rr - e->lpr);
+        delay_write(&e->dl, soft_clip(l[i] + v[1] * e->lpl));
+        delay_write(&e->dr, soft_clip(r[i] + v[1] * e->lpr));
+        l[i] = l[i] * dry + e->lpl * e->g * wet;
+        r[i] = r[i] * dry + e->lpr * e->g * wet;
+    }
+}
+
+const FxDef FX_DUCK_ECHO = {
+    .key = "duck_echo", .name = "DUCK ECHO", .about = "Echoes that bloom out when you stop playing",
+    .category = CAT_DELAY, .nparams = 6,
+    .p = {
+        { "TIME",     80.f, 2000.f, 600.f, CURVE_EXP, UNIT_MS },
+        { "FEEDBACK", 0.f, 0.95f, 0.55f, CURVE_LIN, UNIT_PCT },
+        { "DUCK",     0.f, 1.f, 0.85f, CURVE_LIN, UNIT_PCT },
+        { "RELEASE",  50.f, 2000.f, 400.f, CURVE_EXP, UNIT_MS },
+        { "TONE",     1200.f, 14000.f, 5000.f, CURVE_EXP, UNIT_HZ },
+        { "MIX",      0.f, 1.f, 0.5f, CURVE_LIN, UNIT_PCT },
+    },
+    .has_tail = 1, .tap_param = 0, .load = 0.25f,
+    .create = duck_create, .destroy = duck_destroy, .process = duck_process, .reset = duck_reset,
 };

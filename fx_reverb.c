@@ -1,5 +1,5 @@
-/* Tacklebox - reverbs: HALL and SHIMMER.
- * Both share one 8-line feedback delay network with input diffusion,
+/* Tacklebox - reverbs: HALL, SHIMMER, PLATE, BLOOM, SPRING, INFINITE, CATHEDRAL, CLOUD, GHOST.
+ * The big ones share one 8-line feedback delay network with input diffusion,
  * slowly modulated lines (so long tails never ring metallic) and damping. */
 #include <stdlib.h>
 #include "fx.h"
@@ -465,4 +465,196 @@ const FxDef FX_INFINITE = {
     .has_tail = 1, .tap_param = -1, .action = "HOLD", .load = 1.0f,
     .create = inf_create, .destroy = inf_destroy, .process = inf_process, .reset = inf_reset,
     .act = inf_act, .bypass = inf_bypass, .active = inf_active,
+};
+
+/* ======================= CATHEDRAL ======================= */
+/* The biggest room: a ring of stone first reflections, then a long, dark tail. */
+
+static const float CATH_L[6] = { 23.f, 41.f, 67.f, 97.f, 131.f, 173.f };
+static const float CATH_R[6] = { 29.f, 47.f, 73.f, 103.f, 139.f, 181.f };
+static const float CATH_G[6] = { 0.55f, 0.45f, 0.38f, 0.3f, 0.24f, 0.18f };
+
+typedef struct { RvCore c; Delay el, er; float lpl, lpr; } Cathedral;
+
+static void *cath_create(float sr)
+{
+    Cathedral *h = calloc(1, sizeof(Cathedral));
+    if (!h) return NULL;
+    int ok = rv_init(&h->c, sr) && delay_init(&h->el, (int)(0.2f * sr)) && delay_init(&h->er, (int)(0.2f * sr));
+    if (!ok) { rv_free(&h->c); delay_free(&h->el); delay_free(&h->er); free(h); return NULL; }
+    return h;
+}
+static void cath_destroy(void *st) { Cathedral *h = st; rv_free(&h->c); delay_free(&h->el); delay_free(&h->er); free(h); }
+static void cath_reset(void *st) { Cathedral *h = st; rv_clear(&h->c); delay_clear(&h->el); delay_clear(&h->er); h->lpl = h->lpr = 0; }
+
+static void cath_process(void *st, float *l, float *r, int n, const float *v)
+{
+    Cathedral *h = st;
+    /* v: decay, predelay, tone, early, mix */
+    rv_setup(&h->c, v[0], 1.f, v[2], 0.3f, v[1]);
+    float er_amt = v[3] * 0.6f, a = onepole_coef(v[2] * 1.5f, h->c.sr);
+    int tl[6], tr[6];
+    for (int k = 0; k < 6; k++) { tl[k] = (int)(CATH_L[k] * h->c.sr / 1000.f); tr[k] = (int)(CATH_R[k] * h->c.sr / 1000.f); }
+    float dry, wet;
+    mix_gains(v[4], &dry, &wet);
+    for (int i = 0; i < n; i++) {
+        delay_write(&h->el, l[i]);
+        delay_write(&h->er, r[i]);
+        float el = 0, er = 0;
+        for (int k = 0; k < 6; k++) { el += delay_tap(&h->el, tl[k]) * CATH_G[k]; er += delay_tap(&h->er, tr[k]) * CATH_G[k]; }
+        h->lpl += a * (el - h->lpl);
+        h->lpr += a * (er - h->lpr);
+        float ol, orr;
+        rv_tick(&h->c, l[i] + h->lpr * 0.3f, r[i] + h->lpl * 0.3f, 0.f, &ol, &orr);
+        l[i] = l[i] * dry + (ol + h->lpl * er_amt) * wet;
+        r[i] = r[i] * dry + (orr + h->lpr * er_amt) * wet;
+    }
+}
+
+const FxDef FX_CATHEDRAL = {
+    .key = "cathedral", .name = "CATHEDRAL", .about = "A vast stone room with a long, dark tail",
+    .category = CAT_REVERB, .nparams = 5,
+    .p = {
+        { "DECAY",    3.f, 60.f, 14.f, CURVE_EXP, UNIT_SEC },
+        { "PREDELAY", 0.f, 250.f, 60.f, CURVE_LIN, UNIT_MS },
+        { "TONE",     800.f, 9000.f, 3000.f, CURVE_EXP, UNIT_HZ },
+        { "EARLY",    0.f, 1.f, 0.5f, CURVE_LIN, UNIT_PCT },
+        { "MIX",      0.f, 1.f, 0.45f, CURVE_LIN, UNIT_PCT },
+    },
+    .has_tail = 1, .tap_param = -1, .load = 1.05f,
+    .create = cath_create, .destroy = cath_destroy, .process = cath_process, .reset = cath_reset,
+};
+
+/* ======================= CLOUD ======================= */
+/* Smeared so far before it reaches the room that notes lose their edges and
+ * hang in a swirling, slowly turning wash. */
+
+static const float CLOUD_MS[6] = { 23.1f, 31.7f, 41.3f, 53.9f, 67.1f, 79.3f };
+
+typedef struct { RvCore c; Allpass al[6], ar[6]; } CloudVerb;
+
+static void *cv_create(float sr)
+{
+    CloudVerb *h = calloc(1, sizeof(CloudVerb));
+    if (!h) return NULL;
+    int ok = rv_init(&h->c, sr);
+    for (int k = 0; k < 6; k++) {
+        h->al[k].len = (int)(CLOUD_MS[k] * sr / 1000.f);
+        h->ar[k].len = (int)(CLOUD_MS[k] * 1.09f * sr / 1000.f);
+        ok &= delay_init(&h->al[k].d, h->al[k].len + 4);
+        ok &= delay_init(&h->ar[k].d, h->ar[k].len + 4);
+    }
+    if (!ok) {
+        rv_free(&h->c);
+        for (int k = 0; k < 6; k++) { delay_free(&h->al[k].d); delay_free(&h->ar[k].d); }
+        free(h);
+        return NULL;
+    }
+    return h;
+}
+static void cv_destroy(void *st)
+{
+    CloudVerb *h = st;
+    rv_free(&h->c);
+    for (int k = 0; k < 6; k++) { delay_free(&h->al[k].d); delay_free(&h->ar[k].d); }
+    free(h);
+}
+static void cv_reset(void *st)
+{
+    CloudVerb *h = st;
+    rv_clear(&h->c);
+    for (int k = 0; k < 6; k++) { delay_clear(&h->al[k].d); delay_clear(&h->ar[k].d); }
+}
+
+static void cv_process(void *st, float *l, float *r, int n, const float *v)
+{
+    CloudVerb *h = st;
+    /* v: decay, diffuse, swirl, tone, mix */
+    rv_setup(&h->c, v[0], 0.85f, v[3], 0.4f + 2.2f * v[2], 20.f);
+    float g = 0.35f + 0.4f * v[1];
+    float dry, wet;
+    mix_gains(v[4], &dry, &wet);
+    for (int i = 0; i < n; i++) {
+        float a = l[i], b = r[i];
+        for (int k = 0; k < 6; k++) { a = allpass_tick(&h->al[k], a, g); b = allpass_tick(&h->ar[k], b, g); }
+        float ol, orr;
+        rv_tick(&h->c, a, b, 0.f, &ol, &orr);
+        l[i] = l[i] * dry + ol * wet;
+        r[i] = r[i] * dry + orr * wet;
+    }
+}
+
+const FxDef FX_CLOUD = {
+    .key = "cloud_verb", .name = "CLOUD", .about = "A soft, swirling wash with no edges at all",
+    .category = CAT_REVERB, .nparams = 5,
+    .p = {
+        { "DECAY",   1.f, 40.f, 10.f, CURVE_EXP, UNIT_SEC },
+        { "DIFFUSE", 0.f, 1.f, 0.7f, CURVE_LIN, UNIT_PCT },
+        { "SWIRL",   0.f, 1.f, 0.5f, CURVE_LIN, UNIT_PCT },
+        { "TONE",    1200.f, 12000.f, 4500.f, CURVE_EXP, UNIT_HZ },
+        { "MIX",     0.f, 1.f, 0.5f, CURVE_LIN, UNIT_PCT },
+    },
+    .has_tail = 1, .tap_param = -1, .load = 1.1f,
+    .create = cv_create, .destroy = cv_destroy, .process = cv_process, .reset = cv_reset,
+};
+
+/* ======================= GHOST ======================= */
+/* A reverse reverb: the room is played backwards, so every note is preceded
+ * by its own reverb swelling up into it. */
+
+typedef struct { RvCore c; Delay bl, br; float p[2], T[2]; float lp_l, lp_r; } Ghost;
+
+static void *ghost_create(float sr)
+{
+    Ghost *h = calloc(1, sizeof(Ghost));
+    if (!h) return NULL;
+    int ok = rv_init(&h->c, sr) && delay_init(&h->bl, (int)(6.2f * sr)) && delay_init(&h->br, (int)(6.2f * sr));
+    if (!ok) { rv_free(&h->c); delay_free(&h->bl); delay_free(&h->br); free(h); return NULL; }
+    h->T[0] = h->T[1] = 1.5f * sr;
+    h->p[1] = h->T[1] * 0.5f;
+    return h;
+}
+static void ghost_destroy(void *st) { Ghost *h = st; rv_free(&h->c); delay_free(&h->bl); delay_free(&h->br); free(h); }
+static void ghost_reset(void *st) { Ghost *h = st; rv_clear(&h->c); delay_clear(&h->bl); delay_clear(&h->br); h->lp_l = h->lp_r = 0; }
+
+static void ghost_process(void *st, float *l, float *r, int n, const float *v)
+{
+    Ghost *h = st;
+    /* v: length ms, decay, tone, mix */
+    float target = v[0] * h->c.sr / 1000.f;
+    rv_setup(&h->c, v[1], 0.7f, 9000.f, 0.3f, 0.f);
+    float a = onepole_coef(v[2], h->c.sr);
+    float dry, wet;
+    mix_gains(v[3], &dry, &wet);
+    for (int i = 0; i < n; i++) {
+        float tl, tr;
+        rv_tick(&h->c, l[i], r[i], 0.f, &tl, &tr);
+        delay_write(&h->bl, tl);
+        delay_write(&h->br, tr);
+        float ol = 0, orr = 0;
+        for (int k = 0; k < 2; k++) {
+            if (h->p[k] >= h->T[k]) { h->p[k] -= h->T[k]; h->T[k] = target; if (h->p[k] >= h->T[k]) h->p[k] = 0; }
+            float s = sinf(PI_F * h->p[k] / h->T[k]), g = s * s, d = 2.f + 2.f * h->p[k];
+            ol += delay_read(&h->bl, d) * g;
+            orr += delay_read(&h->br, d) * g;
+            h->p[k] += 1.f;
+        }
+        h->lp_l += a * (ol - h->lp_l);
+        h->lp_r += a * (orr - h->lp_r);
+        l[i] = l[i] * dry + h->lp_l * 1.3f * wet;
+        r[i] = r[i] * dry + h->lp_r * 1.3f * wet;
+    }
+}
+
+const FxDef FX_GHOST = {
+    .key = "ghost", .name = "GHOST", .about = "Reverse reverb that swells up into each note",
+    .category = CAT_REVERB, .nparams = 4,
+    .p = {
+        { "LENGTH", 300.f, 3000.f, 1500.f, CURVE_EXP, UNIT_MS },
+        { "DECAY",  0.5f, 20.f, 4.f, CURVE_EXP, UNIT_SEC },
+        { "TONE",   1000.f, 14000.f, 5000.f, CURVE_EXP, UNIT_HZ },
+        { "MIX",    0.f, 1.f, 0.45f, CURVE_LIN, UNIT_PCT },
+    },
+    .has_tail = 1, .tap_param = -1, .load = 1.05f,
+    .create = ghost_create, .destroy = ghost_destroy, .process = ghost_process, .reset = ghost_reset,
 };

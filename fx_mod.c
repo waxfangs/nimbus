@@ -1,4 +1,4 @@
-/* Tacklebox - modulation: CHORUS and TIDE */
+/* Tacklebox - modulation: CHORUS, TIDE, PHASER, TREMOLO, FLANGER, VIBRATO, ROTARY, ORBIT, ENSEMBLE, FREQ SHIFT, THROB */
 #include <stdlib.h>
 #include "fx.h"
 #include "dsp.h"
@@ -479,4 +479,276 @@ const FxDef FX_ROTARY = {
     },
     .has_tail = 0, .tap_param = -1, .load = 0.1f,
     .create = rot_create, .destroy = rot_destroy, .process = rot_process, .reset = rot_reset,
+};
+
+/* ======================= ORBIT ======================= */
+/* The sound slowly circles your head: the near ear hears it a touch earlier,
+ * louder and brighter, and it dulls as it passes behind you. Best on headphones. */
+
+typedef struct { float sr, th; Delay dl, dr; float lpl, lpr, back, al, ar; Wander w; int cnt; } Orbit;
+
+static void *orbit_create(float sr)
+{
+    Orbit *o = calloc(1, sizeof(Orbit));
+    if (!o) return NULL;
+    if (!delay_init(&o->dl, 128) || !delay_init(&o->dr, 128)) { delay_free(&o->dl); delay_free(&o->dr); free(o); return NULL; }
+    o->sr = sr;
+    wander_init(&o->w, 0x0B17);
+    o->al = o->ar = 1.f;
+    return o;
+}
+static void orbit_destroy(void *st) { Orbit *o = st; delay_free(&o->dl); delay_free(&o->dr); free(o); }
+static void orbit_reset(void *st) { Orbit *o = st; delay_clear(&o->dl); delay_clear(&o->dr); o->lpl = o->lpr = o->back = 0; }
+
+static void orbit_process(void *st, float *l, float *r, int n, const float *v)
+{
+    Orbit *o = st;
+    /* v: rate hz, width, drift, mix */
+    float width = v[1], itd = 0.00065f * o->sr * width;
+    float dry, wet;
+    mix_gains(v[3], &dry, &wet);
+    for (int i = 0; i < n; i++) {
+        float rate = v[0] * (1.f + 0.8f * v[2] * wander_step(&o->w, 0.05f / o->sr));
+        o->th += TAU * rate / o->sr;
+        if (o->th > TAU) o->th -= TAU;
+        float pan = sinf(o->th), front = cosf(o->th);
+        if ((o->cnt++ & 15) == 0) {   /* head shadow: the far ear loses its top end */
+            float far = 18000.f - 15500.f * width * fabsf(pan), back = 1.f - 0.5f * width * fmaxf(0.f, -front);
+            o->al = onepole_coef((pan > 0 ? far : 18000.f) * back, o->sr);
+            o->ar = onepole_coef((pan < 0 ? far : 18000.f) * back, o->sr);
+        }
+        float m = 0.5f * (l[i] + r[i]);
+        delay_write(&o->dl, m);
+        delay_write(&o->dr, m);
+        float sl = delay_read(&o->dl, 1.f + itd * fmaxf(0.f, pan)), sr_ = delay_read(&o->dr, 1.f + itd * fmaxf(0.f, -pan));
+        o->lpl += o->al * (sl - o->lpl);
+        o->lpr += o->ar * (sr_ - o->lpr);
+        float gl = 1.f - 0.6f * width * fmaxf(0.f, pan), gr = 1.f - 0.6f * width * fmaxf(0.f, -pan);
+        float ol = o->lpl * gl * 1.45f, orr = o->lpr * gr * 1.45f;
+        l[i] = l[i] * dry + ol * wet;
+        r[i] = r[i] * dry + orr * wet;
+    }
+}
+
+const FxDef FX_ORBIT = {
+    .key = "orbit", .name = "ORBIT", .about = "The sound circles slowly around your head",
+    .category = CAT_MOD, .nparams = 4,
+    .p = {
+        { "RATE",  0.02f, 2.f, 0.12f, CURVE_EXP, UNIT_HZ },
+        { "WIDTH", 0.f, 1.f, 0.8f, CURVE_LIN, UNIT_PCT },
+        { "DRIFT", 0.f, 1.f, 0.3f, CURVE_LIN, UNIT_PCT },
+        { "MIX",   0.f, 1.f, 1.f, CURVE_LIN, UNIT_PCT },
+    },
+    .has_tail = 0, .tap_param = -1, .load = 0.04f,
+    .create = orbit_create, .destroy = orbit_destroy, .process = orbit_process, .reset = orbit_reset,
+};
+
+/* ======================= ENSEMBLE ======================= */
+/* The big, swirling ensemble of a 70s string machine: three voices each side,
+ * moved by a slow and a fast wobble at once. */
+
+typedef struct { float sr, ps, pf; Delay dl, dr; float lpl, lpr; } Ensemble;
+
+static void *ens_create(float sr)
+{
+    Ensemble *e = calloc(1, sizeof(Ensemble));
+    if (!e) return NULL;
+    if (!delay_init(&e->dl, (int)(0.03f * sr)) || !delay_init(&e->dr, (int)(0.03f * sr))) { delay_free(&e->dl); delay_free(&e->dr); free(e); return NULL; }
+    e->sr = sr;
+    return e;
+}
+static void ens_destroy(void *st) { Ensemble *e = st; delay_free(&e->dl); delay_free(&e->dr); free(e); }
+static void ens_reset(void *st) { Ensemble *e = st; delay_clear(&e->dl); delay_clear(&e->dr); e->lpl = e->lpr = 0; }
+
+static void ens_process(void *st, float *l, float *r, int n, const float *v)
+{
+    Ensemble *e = st;
+    /* v: speed hz, depth, shimmer, tone hz, mix */
+    float base = 0.008f * e->sr, ds = 0.0035f * e->sr * v[1], df = 0.00035f * e->sr * v[2];
+    float is = v[0] / e->sr, inf = 6.1f * (0.6f + 0.4f * v[0]) / e->sr, a = onepole_coef(v[3], e->sr);
+    float dry, wet;
+    mix_gains(v[4], &dry, &wet);
+    for (int i = 0; i < n; i++) {
+        e->ps += is; if (e->ps >= 1.f) e->ps -= 1.f;
+        e->pf += inf; if (e->pf >= 1.f) e->pf -= 1.f;
+        delay_write(&e->dl, l[i]);
+        delay_write(&e->dr, r[i]);
+        float sl = 0, sr_ = 0;
+        for (int k = 0; k < 3; k++) {
+            float o = (float)k / 3.f;
+            float ml = sinf(TAU * (e->ps + o)) * ds + sinf(TAU * (e->pf + o)) * df;
+            float mr = sinf(TAU * (e->ps + o + 0.1667f)) * ds + sinf(TAU * (e->pf + o + 0.1667f)) * df;
+            sl += delay_read(&e->dl, base + ml);
+            sr_ += delay_read(&e->dr, base + mr);
+        }
+        e->lpl += a * (sl * 0.45f - e->lpl);
+        e->lpr += a * (sr_ * 0.45f - e->lpr);
+        l[i] = l[i] * dry + e->lpl * wet;
+        r[i] = r[i] * dry + e->lpr * wet;
+    }
+}
+
+const FxDef FX_ENSEMBLE = {
+    .key = "ensemble", .name = "ENSEMBLE", .about = "The thick, swirling ensemble of 70s strings",
+    .category = CAT_MOD, .nparams = 5,
+    .p = {
+        { "SPEED",   0.1f, 2.f, 0.6f, CURVE_EXP, UNIT_HZ },
+        { "DEPTH",   0.f, 1.f, 0.6f, CURVE_LIN, UNIT_PCT },
+        { "SHIMMER", 0.f, 1.f, 0.5f, CURVE_LIN, UNIT_PCT },
+        { "TONE",    1500.f, 14000.f, 7000.f, CURVE_EXP, UNIT_HZ },
+        { "MIX",     0.f, 1.f, 0.6f, CURVE_LIN, UNIT_PCT },
+    },
+    .has_tail = 0, .tap_param = -1, .load = 0.06f,
+    .create = ens_create, .destroy = ens_destroy, .process = ens_process, .reset = ens_reset,
+};
+
+/* ======================= FREQ SHIFT ======================= */
+/* Moves every frequency up or down by the same number of hertz (a Bode
+ * shifter), so harmonics stop lining up: bells, ghosts, endless barber-pole
+ * phasing at small amounts. */
+
+static const char *const FS_DIRS[] = { "UP", "DOWN", "SPLIT" };
+static const float HIL_A[4] = { 0.6923878f, 0.9360654322959f, 0.9882295226860f, 0.9987488452737f };
+static const float HIL_B[4] = { 0.4021921162426f, 0.8561710882420f, 0.9722909545651f, 0.9952884791278f };
+
+typedef struct { float x1[4], x2[4], y1[4], y2[4]; } HilChain;
+typedef struct { HilChain a, b; float bd; } Hilbert;
+
+static inline float hil_chain(HilChain *c, const float *k, float x)
+{
+    for (int s = 0; s < 4; s++) {
+        float a2 = k[s] * k[s];
+        float y = a2 * (x + c->y2[s]) - c->x2[s];
+        c->x2[s] = c->x1[s]; c->x1[s] = x;
+        c->y2[s] = c->y1[s]; c->y1[s] = y;
+        x = y;
+    }
+    return x;
+}
+static inline void hilbert(Hilbert *h, float x, float *re, float *im)
+{
+    float a = hil_chain(&h->a, HIL_A, x);
+    *im = hil_chain(&h->b, HIL_B, x);
+    *re = h->bd;
+    h->bd = a;
+}
+
+typedef struct { float sr, ph; Hilbert hl, hr; Delay fl, fr; } FreqShift;
+
+static void *fs_create(float sr)
+{
+    FreqShift *f = calloc(1, sizeof(FreqShift));
+    if (!f) return NULL;
+    if (!delay_init(&f->fl, (int)(0.06f * sr)) || !delay_init(&f->fr, (int)(0.06f * sr))) { delay_free(&f->fl); delay_free(&f->fr); free(f); return NULL; }
+    f->sr = sr;
+    return f;
+}
+static void fs_destroy(void *st) { FreqShift *f = st; delay_free(&f->fl); delay_free(&f->fr); free(f); }
+static void fs_reset(void *st)
+{
+    FreqShift *f = st;
+    memset(&f->hl, 0, sizeof(Hilbert)); memset(&f->hr, 0, sizeof(Hilbert));
+    delay_clear(&f->fl); delay_clear(&f->fr);
+}
+
+static void fs_process(void *st, float *l, float *r, int n, const float *v)
+{
+    FreqShift *f = st;
+    /* v: shift hz, direction, feedback, mix */
+    int dir = (int)v[1];
+    float inc = v[0] / f->sr, fb = v[2];
+    float sl = dir == 1 ? -1.f : 1.f, sr_ = dir == 0 ? 1.f : -1.f;
+    int fd = (int)(0.04f * f->sr);
+    float dry, wet;
+    mix_gains(v[3], &dry, &wet);
+    for (int i = 0; i < n; i++) {
+        f->ph += inc;
+        if (f->ph >= 1.f) f->ph -= 1.f;
+        float c = cosf(TAU * f->ph), s = sinf(TAU * f->ph);
+        float re, im;
+        hilbert(&f->hl, l[i] + fb * delay_tap(&f->fl, fd), &re, &im);
+        float yl = re * c + sl * im * s;
+        hilbert(&f->hr, r[i] + fb * delay_tap(&f->fr, fd), &re, &im);
+        float yr = re * c + sr_ * im * s;
+        delay_write(&f->fl, soft_clip(yl));
+        delay_write(&f->fr, soft_clip(yr));
+        l[i] = l[i] * dry + yl * 0.85f * wet;
+        r[i] = r[i] * dry + yr * 0.85f * wet;
+    }
+}
+
+const FxDef FX_FREQ_SHIFT = {
+    .key = "freq_shift", .name = "FREQ SHIFT", .about = "Shifts every frequency: bells, ghosts, spirals",
+    .category = CAT_MOD, .nparams = 4,
+    .p = {
+        { "SHIFT",    0.1f, 500.f, 4.f, CURVE_EXP, UNIT_HZ },
+        { "DIRECTION", 0.f, 2.f, 0.f, CURVE_LIN, UNIT_LABEL, FS_DIRS, 3 },
+        { "FEEDBACK", 0.f, 0.8f, 0.3f, CURVE_LIN, UNIT_PCT },
+        { "MIX",      0.f, 1.f, 0.5f, CURVE_LIN, UNIT_PCT },
+    },
+    .has_tail = 1, .tap_param = -1, .load = 0.05f,
+    .create = fs_create, .destroy = fs_destroy, .process = fs_process, .reset = fs_reset,
+};
+
+/* ======================= THROB ======================= */
+/* A uni-vibe: four phase stages swept by a lamp-like wobble that lingers at
+ * the bottom of each pulse - a lopsided, throbbing, liquid movement. */
+
+static const char *const THROB_MODES[] = { "CHORUS", "VIBRATO" };
+static const float THROB_HZ[4] = { 110.f, 380.f, 1250.f, 3300.f };
+
+typedef struct { float sr, ph; float a[4]; float x1[2][4], y1[2][4]; int cnt; } Throb;
+
+static void *throb_create(float sr)
+{
+    Throb *t = calloc(1, sizeof(Throb));
+    if (!t) return NULL;
+    t->sr = sr;
+    return t;
+}
+static void throb_destroy(void *st) { free(st); }
+static void throb_reset(void *st) { Throb *t = st; memset(t->x1, 0, sizeof(t->x1)); memset(t->y1, 0, sizeof(t->y1)); }
+
+static void throb_process(void *st, float *l, float *r, int n, const float *v)
+{
+    Throb *t = st;
+    /* v: speed hz, depth, mode */
+    float inc = v[0] / t->sr, depth = v[1];
+    int vib = (int)v[2] == 1;
+    for (int i = 0; i < n; i++) {
+        t->ph += inc;
+        if (t->ph >= 1.f) t->ph -= 1.f;
+        float lamp = powf(0.5f + 0.5f * sinf(TAU * t->ph), 1.8f);
+        if ((t->cnt++ & 15) == 0)
+            for (int s = 0; s < 4; s++) {
+                float fc = THROB_HZ[s] * exp2f(2.2f * depth * (lamp - 0.4f));
+                float k = tanf(PI_F * clampf(fc, 20.f, t->sr * 0.45f) / t->sr);
+                t->a[s] = (k - 1.f) / (k + 1.f);
+            }
+        float x[2] = { l[i], r[i] };
+        for (int c = 0; c < 2; c++) {
+            float y = x[c];
+            for (int s = 0; s < 4; s++) {
+                float o = t->a[s] * y + t->x1[c][s] - t->a[s] * t->y1[c][s];
+                t->x1[c][s] = y; t->y1[c][s] = o;
+                y = o;
+            }
+            float amp = 1.f - 0.25f * depth * lamp;
+            x[c] = (vib ? y * 1.15f : 0.5f * (x[c] + y) * 1.7f) * amp;
+        }
+        l[i] = x[0];
+        r[i] = x[1];
+    }
+}
+
+const FxDef FX_THROB = {
+    .key = "throb", .name = "THROB", .about = "A lopsided, liquid uni-vibe pulse",
+    .category = CAT_MOD, .nparams = 3,
+    .p = {
+        { "SPEED", 0.3f, 10.f, 1.8f, CURVE_EXP, UNIT_HZ },
+        { "DEPTH", 0.f, 1.f, 0.7f, CURVE_LIN, UNIT_PCT },
+        { "MODE",  0.f, 1.f, 0.f, CURVE_LIN, UNIT_LABEL, THROB_MODES, 2 },
+    },
+    .has_tail = 0, .tap_param = -1, .load = 0.05f,
+    .create = throb_create, .destroy = throb_destroy, .process = throb_process, .reset = throb_reset,
 };

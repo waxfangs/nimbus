@@ -1,4 +1,4 @@
-/* Tacklebox - filters: DRIFT (a resonant filter whose cutoff wanders on its own) */
+/* Tacklebox - filters: DRIFT, VOWEL, ENVELOPE, TILT EQ, CUT, CHOIR, VACTROL, COMB, S&H FILTER */
 #include <stdlib.h>
 #include "fx.h"
 #include "dsp.h"
@@ -429,4 +429,174 @@ const FxDef FX_CHOIR = {
     },
     .has_tail = 0, .tap_param = -1, .load = 0.25f,
     .create = choir_create, .destroy = choir_destroy, .process = choir_process, .reset = choir_reset,
+};
+
+/* ======================= VACTROL ======================= */
+/* A low-pass gate, the west-coast way: each note opens a filter and a volume
+ * together, and both close slowly like a glowing lamp fading, so every note
+ * blooms bright then mellows into a soft pluck. */
+
+typedef struct { float sr, env, vg; Svf fl, fr; int cnt; } Vactrol;
+
+static void *vac_create(float sr)
+{
+    Vactrol *s = calloc(1, sizeof(Vactrol));
+    if (!s) return NULL;
+    s->sr = sr;
+    return s;
+}
+static void vac_destroy(void *st) { free(st); }
+static void vac_reset(void *st) { Vactrol *s = st; float sr = s->sr; memset(s, 0, sizeof(*s)); s->sr = sr; }
+
+static void vac_process(void *st, float *l, float *r, int n, const float *v)
+{
+    Vactrol *s = st;
+    /* v: sense, decay s, floor hz, res, vca */
+    float ea = onepole_coef(300.f, s->sr), er = onepole_coef(25.f, s->sr);
+    float up = onepole_coef(60.f, s->sr), down = 1.f - expf(-3.f / (v[1] * s->sr));
+    float gain = 3.f + 40.f * v[0] * v[0], fl = v[2], span = 16000.f / v[2];
+    float res = v[3] * 0.8f, vca = v[4];
+    for (int i = 0; i < n; i++) {
+        float x = fmaxf(fabsf(l[i]), fabsf(r[i]));
+        s->env += (x - s->env) * (x > s->env ? ea : er);
+        float want = clampf(s->env * gain, 0.f, 1.f);
+        s->vg += (want - s->vg) * (want > s->vg ? up : down);
+        if ((s->cnt++ & 15) == 0) {
+            float fc = fl * powf(span, s->vg);
+            svf_set(&s->fl, fc, res, s->sr);
+            svf_set(&s->fr, fc, res, s->sr);
+        }
+        float g = 1.f - vca * (1.f - sqrtf(s->vg));
+        l[i] = svf_tick(&s->fl, l[i], NULL, NULL) * g;
+        r[i] = svf_tick(&s->fr, r[i], NULL, NULL) * g;
+    }
+}
+
+const FxDef FX_VACTROL = {
+    .key = "vactrol", .name = "VACTROL", .about = "A low-pass gate: notes bloom, then mellow",
+    .category = CAT_FILTER, .nparams = 5,
+    .p = {
+        { "SENSE", 0.f, 1.f, 0.5f, CURVE_LIN, UNIT_PCT },
+        { "DECAY", 0.05f, 4.f, 0.8f, CURVE_EXP, UNIT_SEC },
+        { "FLOOR", 60.f, 2000.f, 250.f, CURVE_EXP, UNIT_HZ },
+        { "RES",   0.f, 1.f, 0.25f, CURVE_LIN, UNIT_PCT },
+        { "VCA",   0.f, 1.f, 0.5f, CURVE_LIN, UNIT_PCT },
+    },
+    .has_tail = 0, .tap_param = -1, .load = 0.05f,
+    .create = vac_create, .destroy = vac_destroy, .process = vac_process, .reset = vac_reset,
+};
+
+/* ======================= COMB ======================= */
+/* A tuned comb filter: the sound rings at a pitch you choose, like playing
+ * through a guitar string or a metal tube. */
+
+typedef struct { float sr; Delay dl, dr; float lpl, lpr, f_s; } Comb;
+
+static void *comb_create(float sr)
+{
+    Comb *c = calloc(1, sizeof(Comb));
+    if (!c) return NULL;
+    if (!delay_init(&c->dl, (int)(sr / 30.f)) || !delay_init(&c->dr, (int)(sr / 30.f))) {
+        delay_free(&c->dl); delay_free(&c->dr); free(c); return NULL;
+    }
+    c->sr = sr;
+    return c;
+}
+static void comb_destroy(void *st) { Comb *c = st; delay_free(&c->dl); delay_free(&c->dr); free(c); }
+static void comb_reset(void *st) { Comb *c = st; delay_clear(&c->dl); delay_clear(&c->dr); c->lpl = c->lpr = 0; }
+
+static void comb_process(void *st, float *l, float *r, int n, const float *v)
+{
+    Comb *c = st;
+    /* v: note hz, feedback, damp hz, spread, mix */
+    if (c->f_s <= 0) c->f_s = v[0];
+    float fb = v[1], a = onepole_coef(v[2], c->sr);
+    float det = powf(2.f, v[3] * 0.5f / 12.f);   /* right side up to half a semitone */
+    float norm = sqrtf(1.f - fb * fb) * 0.45f + 0.03f;
+    float maxd = (float)delay_size(&c->dl) - 4.f;
+    float dry, wet;
+    mix_gains(v[4], &dry, &wet);
+    for (int i = 0; i < n; i++) {
+        c->f_s += (v[0] - c->f_s) * 0.002f;
+        float dl = clampf(c->sr / c->f_s, 2.f, maxd), dr = clampf(c->sr / (c->f_s * det), 2.f, maxd);
+        float yl = delay_read(&c->dl, dl), yr = delay_read(&c->dr, dr);
+        c->lpl += a * (yl - c->lpl);
+        c->lpr += a * (yr - c->lpr);
+        float wl = l[i] + fb * c->lpl, wr = r[i] + fb * c->lpr;
+        delay_write(&c->dl, soft_clip(wl * 0.5f) * 2.f);
+        delay_write(&c->dr, soft_clip(wr * 0.5f) * 2.f);
+        l[i] = l[i] * dry + wl * norm * wet;
+        r[i] = r[i] * dry + wr * norm * wet;
+    }
+}
+
+const FxDef FX_COMB = {
+    .key = "comb", .name = "COMB", .about = "Rings at a pitch, like a string or metal tube",
+    .category = CAT_FILTER, .nparams = 5,
+    .p = {
+        { "NOTE",     40.f, 1200.f, 110.f, CURVE_EXP, UNIT_HZ },
+        { "FEEDBACK", 0.f, 0.97f, 0.8f, CURVE_LIN, UNIT_PCT },
+        { "DAMP",     800.f, 12000.f, 5000.f, CURVE_EXP, UNIT_HZ },
+        { "SPREAD",   0.f, 1.f, 0.3f, CURVE_LIN, UNIT_PCT },
+        { "MIX",      0.f, 1.f, 0.5f, CURVE_LIN, UNIT_PCT },
+    },
+    .has_tail = 1, .tap_param = -1, .load = 0.05f,
+    .create = comb_create, .destroy = comb_destroy, .process = comb_process, .reset = comb_reset,
+};
+
+/* ======================= S&H FILTER ======================= */
+/* Sample and hold: every step the filter jumps (or glides) to a new random
+ * spot, a stepping, chattering, very 70s-synth movement. */
+
+typedef struct { float sr, ph, cur, target; Svf fl, fr; Rng rng; int cnt; } SnH;
+
+static void *snh_create(float sr)
+{
+    SnH *s = calloc(1, sizeof(SnH));
+    if (!s) return NULL;
+    s->sr = sr;
+    rng_seed(&s->rng, 0x5A4);
+    return s;
+}
+static void snh_destroy(void *st) { free(st); }
+static void snh_reset(void *st) { SnH *s = st; memset(&s->fl, 0, sizeof(Svf)); memset(&s->fr, 0, sizeof(Svf)); }
+
+static void snh_process(void *st, float *l, float *r, int n, const float *v)
+{
+    SnH *s = st;
+    /* v: step ms, center hz, range, res, glide, mix */
+    float inc = 1000.f / (v[0] * s->sr);
+    float oct = v[2] * 3.f, res = v[3] * 0.85f;
+    float g = 1.f - expf(-1.f / (fmaxf(0.0005f, v[4] * v[0] * 0.001f * 0.5f) * s->sr));
+    float comp = 1.f - 0.4f * res;
+    float dry, wet;
+    mix_gains(v[5], &dry, &wet);
+    for (int i = 0; i < n; i++) {
+        s->ph += inc;
+        if (s->ph >= 1.f) { s->ph -= 1.f; s->target = rng_bi(&s->rng) * oct; }
+        s->cur += (s->target - s->cur) * g;
+        if ((s->cnt++ & 15) == 0) {
+            float fc = v[1] * exp2f(s->cur);
+            svf_set(&s->fl, fc, res, s->sr);
+            svf_set(&s->fr, fc, res, s->sr);
+        }
+        float yl = svf_tick(&s->fl, l[i], NULL, NULL) * comp, yr = svf_tick(&s->fr, r[i], NULL, NULL) * comp;
+        l[i] = l[i] * dry + yl * wet;
+        r[i] = r[i] * dry + yr * wet;
+    }
+}
+
+const FxDef FX_SNH = {
+    .key = "sample_hold", .name = "S&H FILTER", .about = "Filter jumps to a random spot every step",
+    .category = CAT_FILTER, .nparams = 6,
+    .p = {
+        { "STEP",   60.f, 4000.f, 500.f, CURVE_EXP, UNIT_MS },
+        { "CENTER", 200.f, 5000.f, 1000.f, CURVE_EXP, UNIT_HZ },
+        { "RANGE",  0.f, 1.f, 0.6f, CURVE_LIN, UNIT_PCT },
+        { "RES",    0.f, 1.f, 0.5f, CURVE_LIN, UNIT_PCT },
+        { "GLIDE",  0.f, 1.f, 0.3f, CURVE_LIN, UNIT_PCT },
+        { "MIX",    0.f, 1.f, 1.f, CURVE_LIN, UNIT_PCT },
+    },
+    .has_tail = 0, .tap_param = 0, .load = 0.05f,
+    .create = snh_create, .destroy = snh_destroy, .process = snh_process, .reset = snh_reset,
 };

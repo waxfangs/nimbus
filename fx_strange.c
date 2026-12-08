@@ -1,4 +1,4 @@
-/* Tacklebox - strange: FREEZE and RESONATOR */
+/* Tacklebox - strange: FREEZE, RESONATOR, GRAINS, RING MOD, DOPPLER, STUTTER, HARMONY, SUB OCTAVE, MEMORY, WHALE, DRONE BED */
 #include <stdlib.h>
 #include "fx.h"
 #include "dsp.h"
@@ -681,4 +681,364 @@ const FxDef FX_SUB_OCTAVE = {
     },
     .has_tail = 0, .tap_param = -1, .load = 0.12f,
     .create = sub_create, .destroy = sub_destroy, .process = sub_process, .reset = sub_reset,
+};
+
+/* ======================= MEMORY ======================= */
+/* Keeps the last minute of what you played and every so often lets a moment
+ * of it drift back, softened, as if half remembered. */
+
+#define MEM_SECONDS 60
+static const char *const MEM_PITCH[] = { "SAME", "OCT DOWN", "OCT UP", "ANY" };
+
+typedef struct { int on; float pos, rate, age, len, pan; } MemVoice;
+
+typedef struct {
+    float sr;
+    int16_t *buf;            /* interleaved stereo */
+    int size, w, filled;
+    float next;              /* seconds until the next memory */
+    MemVoice vc[2];
+    float lpl, lpr;
+    Rng rng;
+} Memory;
+
+static void *mem_create(float sr)
+{
+    Memory *m = calloc(1, sizeof(Memory));
+    if (!m) return NULL;
+    m->sr = sr;
+    m->size = (int)(MEM_SECONDS * sr);
+    m->buf = calloc((size_t)m->size * 2, sizeof(int16_t));
+    if (!m->buf) { free(m); return NULL; }
+    rng_seed(&m->rng, 0x3E3);
+    m->next = 4.f + 6.f * rng_f(&m->rng);
+    return m;
+}
+static void mem_destroy(void *st) { Memory *m = st; free(m->buf); free(m); }
+static void mem_reset(void *st)
+{
+    Memory *m = st;
+    memset(m->buf, 0, sizeof(int16_t) * (size_t)m->size * 2);
+    m->w = m->filled = 0;
+    m->vc[0].on = m->vc[1].on = 0;
+    m->lpl = m->lpr = 0;
+}
+static void mem_bypass(void *st) { Memory *m = st; m->vc[0].on = m->vc[1].on = 0; }
+
+static inline float mem_read(const Memory *m, float pos, int ch)
+{
+    int i = (int)floorf(pos);
+    float f = pos - (float)i;
+    i %= m->size; if (i < 0) i += m->size;
+    int j = i + 1 == m->size ? 0 : i + 1;
+    float a = m->buf[i * 2 + ch], b = m->buf[j * 2 + ch];
+    return (a + (b - a) * f) * (1.f / 32767.f);
+}
+
+static void mem_start(Memory *m, const float *v)
+{
+    MemVoice *vc = !m->vc[0].on ? &m->vc[0] : !m->vc[1].on ? &m->vc[1] : NULL;
+    if (!vc) return;
+    int p = (int)v[3];
+    if (p == 3) p = (int)(rng_f(&m->rng) * 4.f);   /* ANY: includes playing it backwards */
+    vc->rate = p == 1 ? 0.5f : p == 2 ? 2.f : p == 3 ? -1.f : 1.f;
+    vc->len = v[1] * m->sr;
+    float need = vc->len * fmaxf(vc->rate, 0.f) + 0.5f * m->sr;    /* must stay behind the newest sound */
+    float lo = fmaxf(need, 3.f * m->sr), hi = fminf(v[2] * m->sr, (float)m->filled - 0.1f * m->sr);
+    if (hi < lo) return;   /* not enough remembered yet */
+    float back = lo + (hi - lo) * rng_f(&m->rng);
+    vc->pos = (float)m->w - back;
+    vc->age = 0;
+    vc->pan = 0.5f + 0.4f * rng_bi(&m->rng);
+    vc->on = 1;
+}
+
+static void mem_process(void *st, float *l, float *r, int n, const float *v)
+{
+    Memory *m = st;
+    /* v: often per min, length s, reach s, pitch, tone hz, mix */
+    float a = onepole_coef(v[4], m->sr);
+    float dry, wet;
+    mix_gains(v[5], &dry, &wet);
+    m->next -= (float)n / m->sr;
+    if (m->next <= 0) { mem_start(m, v); m->next = 60.f / v[0] * (0.4f + 1.2f * rng_f(&m->rng)); }
+    for (int i = 0; i < n; i++) {
+        m->buf[m->w * 2] = (int16_t)(clampf(l[i], -1.f, 1.f) * 32767.f);
+        m->buf[m->w * 2 + 1] = (int16_t)(clampf(r[i], -1.f, 1.f) * 32767.f);
+        if (++m->w == m->size) m->w = 0;
+        if (m->filled < m->size) m->filled++;
+        float ol = 0, orr = 0;
+        for (int k = 0; k < 2; k++) {
+            MemVoice *vc = &m->vc[k];
+            if (!vc->on) continue;
+            float s = sinf(PI_F * vc->age / vc->len), g = s * s;
+            float x = 0.5f * (mem_read(m, vc->pos, 0) + mem_read(m, vc->pos, 1)) * g;
+            ol += x * (1.f - vc->pan) * 1.6f;
+            orr += x * vc->pan * 1.6f;
+            vc->pos += vc->rate;
+            if (++vc->age >= vc->len) vc->on = 0;
+        }
+        m->lpl += a * (ol - m->lpl);
+        m->lpr += a * (orr - m->lpr);
+        l[i] = l[i] * dry + m->lpl * wet;
+        r[i] = r[i] * dry + m->lpr * wet;
+    }
+}
+
+const FxDef FX_MEMORY = {
+    .key = "memory", .name = "MEMORY", .about = "Moments from the last minute drift back",
+    .category = CAT_STRANGE, .nparams = 6,
+    .p = {
+        { "OFTEN",  1.f, 30.f, 6.f, CURVE_EXP, UNIT_PER_MIN },
+        { "LENGTH", 0.5f, 8.f, 3.f, CURVE_EXP, UNIT_SEC },
+        { "REACH",  5.f, 60.f, 30.f, CURVE_LIN, UNIT_SEC },
+        { "PITCH",  0.f, 3.f, 0.f, CURVE_LIN, UNIT_LABEL, MEM_PITCH, 4 },
+        { "TONE",   600.f, 12000.f, 3000.f, CURVE_EXP, UNIT_HZ },
+        { "MIX",    0.f, 1.f, 0.45f, CURVE_LIN, UNIT_PCT },
+    },
+    .has_tail = 1, .tap_param = -1, .load = 0.05f,
+    .create = mem_create, .destroy = mem_destroy, .process = mem_process, .reset = mem_reset, .bypass = mem_bypass,
+};
+
+/* ======================= WHALE ======================= */
+/* A copy of your sound that bends slowly up and down in pitch, gliding like
+ * whale song - wandering freely, or singing from one interval to the next. */
+
+static const char *const WHALE_MOODS[] = { "DRIFT", "SONG" };
+static const float WHALE_STEPS[] = { 0.f, -2.f, -5.f, -7.f, -12.f, 2.f, 5.f, 7.f, 12.f, -3.f, 3.f };
+
+typedef struct { float sr; PitchShift pl, pr; Wander w; float semi, target, hold; float lpl, lpr; Rng rng; } Whale;
+
+static void *whale_create(float sr)
+{
+    Whale *h = calloc(1, sizeof(Whale));
+    if (!h) return NULL;
+    if (!pitch_init(&h->pl, 0.085f * sr) || !pitch_init(&h->pr, 0.093f * sr)) { delay_free(&h->pl.d); delay_free(&h->pr.d); free(h); return NULL; }
+    h->sr = sr;
+    wander_init(&h->w, 0x3A1E);
+    rng_seed(&h->rng, 0x50C6);
+    return h;
+}
+static void whale_destroy(void *st) { Whale *h = st; delay_free(&h->pl.d); delay_free(&h->pr.d); free(h); }
+static void whale_reset(void *st) { Whale *h = st; delay_clear(&h->pl.d); delay_clear(&h->pr.d); h->lpl = h->lpr = 0; }
+
+static void whale_process(void *st, float *l, float *r, int n, const float *v)
+{
+    Whale *h = st;
+    /* v: range semitones, glide s, mood, tone hz, mix */
+    float range = v[0], glide = v[1];
+    int song = (int)v[2] == 1;
+    float a = onepole_coef(v[3], h->sr), sm = 1.f - expf(-3.f / (glide * h->sr));
+    float dry, wet;
+    mix_gains(v[4], &dry, &wet);
+    for (int i = 0; i < n; i++) {
+        float want;
+        if (song) {
+            h->hold -= 1.f / h->sr;
+            if (h->hold <= 0) {
+                int tries = 0;
+                do h->target = WHALE_STEPS[(int)(rng_f(&h->rng) * 11.f) % 11]; while (fabsf(h->target) > range + 0.01f && ++tries < 20);
+                if (fabsf(h->target) > range + 0.01f) h->target = 0;
+                h->hold = glide * (1.2f + 1.5f * rng_f(&h->rng));
+            }
+            want = h->target;
+        } else want = range * wander_step(&h->w, 0.6f / (glide * h->sr));
+        h->semi += (want - h->semi) * sm;
+        float ratio = exp2f(h->semi / 12.f);
+        float yl = pitch_tick(&h->pl, l[i], ratio), yr = pitch_tick(&h->pr, r[i], ratio);
+        h->lpl += a * (yl - h->lpl);
+        h->lpr += a * (yr - h->lpr);
+        l[i] = l[i] * dry + h->lpl * wet;
+        r[i] = r[i] * dry + h->lpr * wet;
+    }
+}
+
+const FxDef FX_WHALE = {
+    .key = "whale", .name = "WHALE", .about = "Slow gliding pitch bends, like whale song",
+    .category = CAT_STRANGE, .nparams = 5,
+    .p = {
+        { "RANGE", 1.f, 12.f, 7.f, CURVE_LIN, UNIT_SEMI },
+        { "GLIDE", 0.5f, 10.f, 3.f, CURVE_EXP, UNIT_SEC },
+        { "MOOD",  0.f, 1.f, 1.f, CURVE_LIN, UNIT_LABEL, WHALE_MOODS, 2 },
+        { "TONE",  800.f, 12000.f, 4000.f, CURVE_EXP, UNIT_HZ },
+        { "MIX",   0.f, 1.f, 0.45f, CURVE_LIN, UNIT_PCT },
+    },
+    .has_tail = 0, .tap_param = -1, .load = 0.08f,
+    .create = whale_create, .destroy = whale_destroy, .process = whale_process, .reset = whale_reset,
+};
+
+/* ======================= DRONE BED ======================= */
+/* Listens for the note you're playing and, once it's held steady, hums it
+ * back as a warm sustained drone that stays when you stop, until you settle
+ * on a new note. */
+
+static const char *const DB_VOICES[] = { "ROOT", "FIFTH", "OCTAVES", "OPEN" };
+static const float DB_SEMIS[4][3] = { { 0, 0, 0 }, { 0, 7, -12 }, { -12, 0, 12 }, { -12, 7, 12 } };
+static const int DB_NV[4] = { 1, 3, 3, 3 };
+
+#define DB_DS 4
+#define DB_BUF 1024
+#define DB_WIN 400
+#define DB_TMIN 12
+#define DB_TMAX 300
+
+typedef struct {
+    float sr;
+    float ring[DB_BUF];
+    int rw, acc_n, since;
+    float acc;
+    float env;
+    int cand, note;            /* candidate and current drone note (MIDI), -1 = none */
+    float cand_t;
+    float amp, fade;
+    int fading;
+    float freq;                /* gliding root frequency */
+    float ph[3][3];
+    float lpl, lpr, lp2l, lp2r;
+    float d[DB_TMAX + 1];
+} DroneBed;
+
+#define DB_TAB 2048
+static float db_tab[DB_TAB + 1];
+static void db_tab_init(void)
+{
+    if (db_tab[DB_TAB / 4] != 0.f) return;
+    for (int i = 0; i <= DB_TAB; i++) {
+        float ph = (float)i / DB_TAB;
+        db_tab[i] = sinf(TAU * ph) + 0.3f * sinf(2.f * TAU * ph) + 0.12f * sinf(3.f * TAU * ph);
+    }
+}
+static inline float db_wave(float ph)
+{
+    float x = ph * DB_TAB;
+    int i = (int)x;
+    return db_tab[i] + (db_tab[i + 1] - db_tab[i]) * (x - (float)i);
+}
+
+static void *db_create(float sr)
+{
+    db_tab_init();
+    DroneBed *b = calloc(1, sizeof(DroneBed));
+    if (!b) return NULL;
+    b->sr = sr;
+    b->cand = b->note = -1;
+    b->fade = 1.f;
+    return b;
+}
+static void db_destroy(void *st) { free(st); }
+static void db_reset(void *st)
+{
+    DroneBed *b = st;
+    float sr = b->sr;
+    memset(b, 0, sizeof(*b));
+    b->sr = sr;
+    b->cand = b->note = -1;
+    b->fade = 1.f;
+}
+static void db_bypass(void *st) { ((DroneBed *)st)->fading = 1; }
+
+/* YIN pitch detection on the downsampled ring; returns Hz or 0 */
+static float db_detect(DroneBed *b)
+{
+    float x[DB_WIN + DB_TMAX];
+    int start = b->rw - (DB_WIN + DB_TMAX);
+    float e = 0;
+    for (int i = 0; i < DB_WIN + DB_TMAX; i++) { x[i] = b->ring[(start + i) & (DB_BUF - 1)]; e += x[i] * x[i]; }
+    if (e / (DB_WIN + DB_TMAX) < 1e-5f) return 0;
+    float run = 0;
+    b->d[0] = 1;
+    for (int t = 1; t <= DB_TMAX; t++) {
+        float s = 0;
+        if (t >= DB_TMIN - 1)
+            for (int j = 0; j < DB_WIN; j++) { float q = x[j] - x[j + t]; s += q * q; }
+        else {
+            for (int j = 0; j < DB_WIN; j += 4) { float q = x[j] - x[j + t]; s += q * q; }   /* only needed for the running mean */
+            s *= 4.f;
+        }
+        run += s;
+        b->d[t] = run > 0 ? s * (float)t / run : 1.f;
+    }
+    for (int t = DB_TMIN; t < DB_TMAX; t++)
+        if (b->d[t] < 0.15f) {
+            while (t + 1 < DB_TMAX && b->d[t + 1] < b->d[t]) t++;
+            float a = b->d[t - 1], c = b->d[t + 1], den = a - 2.f * b->d[t] + c;
+            float tt = (float)t + (fabsf(den) > 1e-9f ? 0.5f * (a - c) / den : 0.f);
+            return b->sr / DB_DS / tt;
+        }
+    return 0;
+}
+
+static void db_process(void *st, float *l, float *r, int n, const float *v)
+{
+    DroneBed *b = st;
+    /* v: voicing, change s, fade s, tone hz, level */
+    int voicing = (int)v[0], nv = DB_NV[voicing];
+    float ea = onepole_coef(50.f, b->sr), er = onepole_coef(5.f, b->sr);
+    float att = 1.f / (1.5f * b->sr), rel = 1.f - expf(-1.f / (v[2] * 0.35f * b->sr));
+    float glide = onepole_coef(1.2f, b->sr), a = onepole_coef(v[3], b->sr);
+    float lvl = 0.16f * v[4] / sqrtf((float)nv), fstep = 1.f / (2.f * b->sr);
+    static const float DET[3] = { 0.9977f, 1.f, 1.0023f };
+    for (int i = 0; i < n; i++) {
+        float x = 0.5f * (l[i] + r[i]), ax = fmaxf(fabsf(l[i]), fabsf(r[i]));
+        b->env += (ax - b->env) * (ax > b->env ? ea : er);
+        if (ax > 1e-4f) b->fading = 0;
+        b->fade = clampf(b->fade + (b->fading ? -fstep : fstep), 0.f, 1.f);
+        b->acc += x;
+        if (++b->acc_n == DB_DS) {
+            b->ring[b->rw] = b->acc / DB_DS;
+            b->rw = (b->rw + 1) & (DB_BUF - 1);
+            b->acc = 0; b->acc_n = 0;
+            if (++b->since == 256) {   /* about 47 times a second */
+                b->since = 0;
+                float f = b->env > 0.006f ? db_detect(b) : 0;
+                int note = f > 30.f ? (int)lrintf(12.f * log2f(f / 440.f)) + 69 : -1;
+                float dt = 256.f * DB_DS / b->sr;
+                if (note >= 0 && note == b->cand) {
+                    b->cand_t += dt;
+                    if (b->cand_t >= v[1] && note != b->note) {
+                        if (b->note < 0) b->freq = 440.f * exp2f((float)(note - 69) / 12.f);
+                        b->note = note;
+                    }
+                } else { b->cand = note; b->cand_t = note >= 0 ? dt : 0; }
+            }
+        }
+        /* the drone: comes up while you play, lingers for FADE after you stop */
+        if (b->note >= 0) {
+            if (b->env > 0.004f) b->amp = fminf(1.f, b->amp + att);
+            else b->amp -= b->amp * rel;
+        }
+        float target = b->note >= 0 ? 440.f * exp2f((float)(b->note - 69) / 12.f) : b->freq;
+        b->freq += (target - b->freq) * glide;
+        float sl = 0, sr_ = 0;
+        if (b->amp > 1e-5f) {
+            for (int k = 0; k < nv; k++) {
+                float f0 = b->freq * exp2f(DB_SEMIS[voicing][k] / 12.f);
+                for (int u = 0; u < 3; u++) {
+                    b->ph[k][u] += f0 * DET[u] / b->sr;
+                    if (b->ph[k][u] >= 1.f) b->ph[k][u] -= 1.f;
+                    float w = db_wave(b->ph[k][u]);
+                    if (u == 0) sl += w; else if (u == 2) sr_ += w; else { sl += 0.5f * w; sr_ += 0.5f * w; }
+                }
+            }
+        }
+        float g = b->amp * b->fade * lvl;
+        b->lpl += a * (sl * g - b->lpl); b->lp2l += a * (b->lpl - b->lp2l);
+        b->lpr += a * (sr_ * g - b->lpr); b->lp2r += a * (b->lpr - b->lp2r);
+        l[i] += b->lp2l;
+        r[i] += b->lp2r;
+    }
+}
+
+const FxDef FX_DRONE_BED = {
+    .key = "drone_bed", .name = "DRONE BED", .about = "Hums the note you hold as a sustained drone",
+    .category = CAT_STRANGE, .nparams = 5,
+    .p = {
+        { "VOICING", 0.f, 3.f, 1.f, CURVE_LIN, UNIT_LABEL, DB_VOICES, 4 },
+        { "CHANGE",  0.1f, 4.f, 0.8f, CURVE_EXP, UNIT_SEC },
+        { "FADE",    1.f, 60.f, 12.f, CURVE_EXP, UNIT_SEC },
+        { "TONE",    300.f, 8000.f, 1800.f, CURVE_EXP, UNIT_HZ },
+        { "LEVEL",   0.f, 1.f, 0.5f, CURVE_LIN, UNIT_PCT },
+    },
+    .has_tail = 1, .tap_param = -1, .load = 0.12f,
+    .create = db_create, .destroy = db_destroy, .process = db_process, .reset = db_reset, .bypass = db_bypass,
 };

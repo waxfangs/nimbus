@@ -82,12 +82,19 @@ Reverb      HALL        a deep, softly moving space
             BLOOM       a reverb that swells in slowly behind you
             SPRING      drippy, boingy amp-style spring tank
             INFINITE    X holds the reverb forever as a pad
+            CATHEDRAL   a vast stone room with a long, dark tail
+            CLOUD       a soft, swirling wash with no edges at all
+            GHOST       reverse reverb that swells up into each note
 Delay       TAPE ECHO   warm repeats on a wobbling tape loop
             REVERSE     plays what you just played backwards
             PING-PONG   echoes that bounce left and right
             BLUR ECHO   echoes that smear and melt into reverb
             MULTI-TAP   four echoes at once in rhythmic patterns
             PITCH ECHO  every repeat climbs or falls in pitch
+            DUB ECHO    dark, gritty repeats; past 100% they feed on
+                        themselves
+            DUCK ECHO   echoes step back while you play and bloom out
+                        when you stop
 Modulation  CHORUS      lush three-voice ensemble
             TIDE        slow swells drifting across the stereo
             PHASER      slow, swirling sweeps
@@ -95,19 +102,33 @@ Modulation  CHORUS      lush three-voice ensemble
             FLANGER     jet-plane whoosh and metallic sweeps
             VIBRATO     wavering pitch, from gentle to seasick
             ROTARY      a spinning organ-speaker swirl
+            ORBIT       the sound circles your head (best on headphones)
+            ENSEMBLE    the thick, swirling ensemble of 70s strings
+            FREQ SHIFT  moves every frequency by the same amount: bells,
+                        ghosts, endless barber-pole spirals
+            THROB       a lopsided, liquid uni-vibe pulse
 Filter      DRIFT       resonant filter that wanders on its own
             VOWEL       makes the synth sing A, E, I, O, U
             ENVELOPE    a filter that opens the harder you play
             TILT EQ     one control from darker to brighter
             CUT         low and high cut: clear mud, tame fizz
+            VACTROL     a low-pass gate: each note blooms, then mellows
+            COMB        rings at a pitch, like a string or a metal tube
+            S&H FILTER  jumps to a new random spot every step (X taps it)
 Texture     TAPE AGE    a worn cassette: wobble, warmth and hiss
             BITCRUSH    crunchy, low-fi digital grit
             VINYL DUST  an old record: crackle, pops and warp
             RADIO       a distant station fading under static
             WARMTH      gentle tube saturation: round and thick
+            FUZZ        thick, woolly fuzz at a steady level
+            OCEAN       a bed of waves and wind under you; FOLLOW lets
+                        the sea rise with your playing
 Dynamics    SWELL       every note fades in like a bowed string
             COMPRESSOR  evens out the level for smooth pads
             GATE        silences hiss between notes (put it first)
+            BREATH      slowly breathes in and out, or pumps (X taps it)
+            SOFTEN      rounds off attacks so plucks turn into pads
+            LIMITER     a ceiling nothing goes over; DRIVE pushes into it
 Strange     FREEZE      X catches the sound and holds it forever
             RESONATOR   four tuned strings ring with your sound
             GRAINS      scatters the sound into a swarm of particles
@@ -118,6 +139,12 @@ Strange     FREEZE      X catches the sound and holds it forever
             HARMONY     adds voices a fifth, octave or third away
             SUB OCTAVE  a deep drone an octave beneath
             CHOIR       turns the synth into ghostly voices
+            STRETCH     slows what you played into a vast, endless smear
+            MEMORY      moments from the last minute drift back
+            WHALE       slow gliding pitch bends, like whale song
+            PRISM       moves and spreads the sound's frequencies
+            DRONE BED   hold a note and it hums it back as a drone that
+                        stays when you stop, until you settle on another
 
 PATCHES
 100 patch slots. Slots 1-30 are ready-made presets, each a full chain of

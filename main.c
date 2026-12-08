@@ -16,7 +16,7 @@
 #include "surprise.h"
 #include "battery.h"
 
-#define VERSION "1.0"
+#define VERSION "1.1"
 
 enum { B_UP, B_DOWN, B_LEFT, B_RIGHT, B_A, B_B, B_X, B_Y,
        B_L1, B_R1, B_L2, B_R2, B_START, B_SELECT, B_MENU, B_COUNT };

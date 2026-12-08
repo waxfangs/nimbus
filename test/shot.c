@@ -94,6 +94,12 @@ int main(void)
     for (int i = 0; i < NSLOTS; i++) engine_set_fx(i, fx_find(LONG[i]));
     u.t = 12.3; u.sel_slot = 2;
     screen_draw(fb, &u); save("20-long-names", fb);
+    static const char *NEWFX[NSLOTS] = { "drone_bed", "freq_shift", "sample_hold", "duck_echo", "cathedral", "ocean" };
+    for (int i = 0; i < NSLOTS; i++) engine_set_fx(i, fx_find(NEWFX[i]));
+    u.sel_slot = 1; u.mode = M_SETTINGS; u.sel_param = 1;
+    screen_draw(fb, &u); save("21-new-fx", fb);
+    u.mode = M_PICKER; u.pick_cat = CAT_STRANGE; u.pick_item = 14;
+    screen_draw(fb, &u); save("22-strange-end", fb);
     free(fb);
     return 0;
 }

@@ -1,4 +1,4 @@
-/* Tacklebox - texture: TAPE AGE (a worn cassette: wow, flutter, saturation, hiss, dropouts) */
+/* Tacklebox - texture: TAPE AGE, BITCRUSH, VINYL DUST, RADIO, WARMTH, FUZZ, OCEAN */
 #include <stdlib.h>
 #include "fx.h"
 #include "dsp.h"
@@ -370,4 +370,140 @@ const FxDef FX_WARMTH = {
     },
     .has_tail = 0, .tap_param = -1, .load = 0.03f,
     .create = warmth_create, .destroy = warmth_destroy, .process = warmth_process, .reset = warmth_reset,
+};
+
+/* ======================= FUZZ ======================= */
+/* A thick, woolly fuzz with its level kept steady however hard it's pushed;
+ * BIAS makes it lopsided and sputtery like a starved transistor. */
+
+typedef struct { float sr, hl, hr, a1l, a2l, a1r, a2r; } Fuzz;
+
+static void *fuzz_create(float sr)
+{
+    Fuzz *f = calloc(1, sizeof(Fuzz));
+    if (!f) return NULL;
+    f->sr = sr;
+    return f;
+}
+static void fuzz_destroy(void *st) { free(st); }
+static void fuzz_reset(void *st) { Fuzz *f = st; float sr = f->sr; memset(f, 0, sizeof(*f)); f->sr = sr; }
+
+static void fuzz_process(void *st, float *l, float *r, int n, const float *v)
+{
+    Fuzz *f = st;
+    /* v: fuzz, tone hz, bias, mix */
+    float g = db_to_gain(6.f + 36.f * v[0]);
+    float comp = 0.22f / soft_clip(0.22f * g);
+    float b = v[2] * 0.7f, b0 = soft_clip(b);
+    float hp = onepole_coef(110.f, f->sr), lp = onepole_coef(v[1], f->sr);
+    float dry, wet;
+    mix_gains(v[3], &dry, &wet);
+    for (int i = 0; i < n; i++) {
+        f->hl += hp * (l[i] - f->hl);
+        f->hr += hp * (r[i] - f->hr);
+        float yl = (soft_clip((l[i] - f->hl) * g + b) - b0) * comp;
+        float yr = (soft_clip((r[i] - f->hr) * g + b) - b0) * comp;
+        f->a1l += lp * (yl - f->a1l); f->a2l += lp * (f->a1l - f->a2l);
+        f->a1r += lp * (yr - f->a1r); f->a2r += lp * (f->a1r - f->a2r);
+        l[i] = l[i] * dry + f->a2l * wet;
+        r[i] = r[i] * dry + f->a2r * wet;
+    }
+}
+
+const FxDef FX_FUZZ = {
+    .key = "fuzz", .name = "FUZZ", .about = "Thick, woolly fuzz that stays at a steady level",
+    .category = CAT_TEXTURE, .nparams = 4,
+    .p = {
+        { "FUZZ", 0.f, 1.f, 0.5f, CURVE_LIN, UNIT_PCT },
+        { "TONE", 500.f, 9000.f, 2500.f, CURVE_EXP, UNIT_HZ },
+        { "BIAS", 0.f, 1.f, 0.2f, CURVE_LIN, UNIT_PCT },
+        { "MIX",  0.f, 1.f, 1.f, CURVE_LIN, UNIT_PCT },
+    },
+    .has_tail = 0, .tap_param = -1, .load = 0.03f,
+    .create = fuzz_create, .destroy = fuzz_destroy, .process = fuzz_process, .reset = fuzz_reset,
+};
+
+/* ======================= OCEAN ======================= */
+/* Adds a bed of waves rolling in and wind moving through, under your sound.
+ * FOLLOW lets the sea rise with your playing and settle when you stop. */
+
+typedef struct {
+    float sr;
+    float ph[2], per[2];       /* wave phase and this wave's length (s) */
+    float pk[2][2];            /* pink-ish noise state */
+    Svf wind[2];
+    Wander wc, wa;
+    float env, fade;
+    int fading, cnt;
+    Rng rng;
+} Ocean;
+
+static void *ocean_create(float sr)
+{
+    Ocean *o = calloc(1, sizeof(Ocean));
+    if (!o) return NULL;
+    o->sr = sr;
+    rng_seed(&o->rng, 0x0CEA);
+    wander_init(&o->wc, 0x3141);
+    wander_init(&o->wa, 0x2718);
+    o->ph[1] = 0.45f;
+    o->per[0] = o->per[1] = 9.f;
+    o->fade = 1.f;
+    return o;
+}
+static void ocean_destroy(void *st) { free(st); }
+static void ocean_reset(void *st) { Ocean *o = st; o->fade = 1.f; o->fading = 0; o->env = 0; }
+static void ocean_bypass(void *st) { ((Ocean *)st)->fading = 1; }   /* fades away instead of cutting */
+
+static void ocean_process(void *st, float *l, float *r, int n, const float *v)
+{
+    Ocean *o = st;
+    /* v: waves, wind, period s, tone hz, follow */
+    float a = onepole_coef(v[3], o->sr), a2 = onepole_coef(v[3] * 0.25f, o->sr);
+    float ea = onepole_coef(1.f, o->sr), er = onepole_coef(0.25f, o->sr);
+    float fstep = 1.f / (2.f * o->sr);
+    for (int i = 0; i < n; i++) {
+        float x = fmaxf(fabsf(l[i]), fabsf(r[i]));
+        if (x > 1e-4f) o->fading = 0;
+        o->fade = clampf(o->fade + (o->fading ? -fstep : fstep), 0.f, 1.f);
+        o->env += (x - o->env) * (x > o->env ? ea : er);
+        float follow = 1.f - v[4] * (1.f - clampf(o->env * 10.f, 0.f, 1.f));
+        if ((o->cnt++ & 31) == 0) {
+            float c = v[3] * 0.4f * exp2f(1.2f * wander_step(&o->wc, 32.f * 0.07f / o->sr));
+            svf_set(&o->wind[0], c, 0.55f, o->sr);
+            svf_set(&o->wind[1], c * 1.12f, 0.55f, o->sr);
+        }
+        float gust = 0.6f + 0.4f * wander_step(&o->wa, 0.15f / o->sr);
+        float out[2];
+        for (int ch = 0; ch < 2; ch++) {
+            o->ph[ch] += 1.f / (o->per[ch] * o->sr);
+            if (o->ph[ch] >= 1.f) { o->ph[ch] -= 1.f; o->per[ch] = v[2] * (0.75f + 0.5f * rng_f(&o->rng)); }
+            float p = o->ph[ch];   /* a wave: quick rise as it breaks, long hiss as it draws back */
+            float e = p < 0.25f ? sinf(p * 2.f * PI_F) : expf(-(p - 0.25f) * 4.f) * (1.f - p) * 1.33f;
+            float w = rng_bi(&o->rng);
+            o->pk[ch][0] += a * (w - o->pk[ch][0]);
+            o->pk[ch][1] += a2 * (w - o->pk[ch][1]);
+            float surf = (o->pk[ch][0] * 0.7f + o->pk[ch][1] * 1.2f) * e * e;
+            float bp;
+            svf_tick(&o->wind[ch], rng_bi(&o->rng), &bp, NULL);
+            out[ch] = (surf * v[0] * 0.45f + bp * v[1] * 0.12f * gust) * follow * o->fade;
+        }
+        l[i] += out[0];
+        r[i] += out[1];
+    }
+}
+
+const FxDef FX_OCEAN = {
+    .key = "ocean", .name = "OCEAN", .about = "A bed of rolling waves and wind under you",
+    .category = CAT_TEXTURE, .nparams = 5,
+    .p = {
+        { "WAVES",  0.f, 1.f, 0.5f, CURVE_LIN, UNIT_PCT },
+        { "WIND",   0.f, 1.f, 0.3f, CURVE_LIN, UNIT_PCT },
+        { "PERIOD", 3.f, 20.f, 9.f, CURVE_EXP, UNIT_SEC },
+        { "TONE",   300.f, 6000.f, 1500.f, CURVE_EXP, UNIT_HZ },
+        { "FOLLOW", 0.f, 1.f, 0.5f, CURVE_LIN, UNIT_PCT },
+    },
+    .has_tail = 1, .tap_param = -1, .load = 0.05f,
+    .create = ocean_create, .destroy = ocean_destroy, .process = ocean_process, .reset = ocean_reset,
+    .bypass = ocean_bypass,
 };

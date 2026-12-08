@@ -1,4 +1,4 @@
-/* Tacklebox - dynamics: SWELL */
+/* Tacklebox - dynamics: SWELL, COMPRESSOR, GATE, BREATH, SOFTEN, LIMITER */
 #include <stdlib.h>
 #include "fx.h"
 #include "dsp.h"
@@ -170,4 +170,163 @@ const FxDef FX_GATE = {
     },
     .has_tail = 0, .tap_param = -1, .load = 0.03f,
     .create = gate_create, .destroy = gate_destroy, .process = gate_process, .reset = gate_reset,
+};
+
+/* ======================= BREATH ======================= */
+/* The sound slowly breathes in and out - or, with SHAPE turned up, pumps like
+ * a sidechained pad ducking under a kick drum that isn't there. */
+
+typedef struct { float sr, ph; } Breath;
+
+static void *breath_create(float sr)
+{
+    Breath *b = calloc(1, sizeof(Breath));
+    if (!b) return NULL;
+    b->sr = sr;
+    return b;
+}
+static void breath_destroy(void *st) { free(st); }
+
+static inline float breath_curve(float ph, float shape)
+{
+    ph -= floorf(ph);
+    float smooth = 0.5f - 0.5f * cosf(TAU * ph);                                   /* 0 at the top, 1 at the dip */
+    float pump = ph < 0.04f ? ph / 0.04f : expf(-(ph - 0.04f) * 6.f);              /* sudden dip, slow recovery */
+    return smooth + (pump - smooth) * shape;
+}
+
+static void breath_process(void *st, float *l, float *r, int n, const float *v)
+{
+    Breath *b = st;
+    /* v: time s, depth, shape, width */
+    float inc = 1.f / (v[0] * b->sr), depth = v[1], shape = v[2], off = v[3] * 0.5f;
+    for (int i = 0; i < n; i++) {
+        b->ph += inc;
+        if (b->ph >= 1.f) b->ph -= 1.f;
+        l[i] *= 1.f - depth * breath_curve(b->ph, shape);
+        r[i] *= 1.f - depth * breath_curve(b->ph + off, shape);
+    }
+}
+
+const FxDef FX_BREATH = {
+    .key = "breath", .name = "BREATH", .about = "Slowly breathes in and out, or pumps",
+    .category = CAT_DYNAMICS, .nparams = 4,
+    .p = {
+        { "TIME",  0.25f, 20.f, 4.f, CURVE_EXP, UNIT_SEC },
+        { "DEPTH", 0.f, 1.f, 0.6f, CURVE_LIN, UNIT_PCT },
+        { "SHAPE", 0.f, 1.f, 0.f, CURVE_LIN, UNIT_PCT },
+        { "WIDTH", 0.f, 1.f, 0.2f, CURVE_LIN, UNIT_PCT },
+    },
+    .has_tail = 0, .tap_param = 0, .load = 0.02f,
+    .create = breath_create, .destroy = breath_destroy, .process = breath_process,
+};
+
+/* ======================= SOFTEN ======================= */
+/* Rounds off the attack of every note - quieter and duller for a moment -
+ * so plucky sounds turn into soft, padded ones. */
+
+typedef struct { float sr, ms, db_s, g, lpl, lpr; } Soften;
+
+static void *soften_create(float sr)
+{
+    Soften *s = calloc(1, sizeof(Soften));
+    if (!s) return NULL;
+    s->sr = sr;
+    s->g = 1.f;
+    s->db_s = -80.f;
+    return s;
+}
+static void soften_destroy(void *st) { free(st); }
+static void soften_reset(void *st) { Soften *s = st; s->ms = s->lpl = s->lpr = 0; s->db_s = -80.f; s->g = 1.f; }
+
+static void soften_process(void *st, float *l, float *r, int n, const float *v)
+{
+    Soften *s = st;
+    /* v: amount, speed ms, dull */
+    float em = onepole_coef(16.f, s->sr);                              /* ~10 ms loudness */
+    float catch_up = 1.f - expf(-1.f / (v[1] * 0.001f * s->sr));
+    float gs = onepole_coef(300.f, s->sr);
+    float bright = onepole_coef(16000.f, s->sr), dark = onepole_coef(1200.f, s->sr);
+    for (int i = 0; i < n; i++) {
+        float x = 0.5f * (l[i] * l[i] + r[i] * r[i]);
+        s->ms += (x - s->ms) * em;
+        float db = 10.f * log10f(s->ms + 1e-8f);
+        if (db < s->db_s) s->db_s = db;                                  /* follows a fall at once */
+        else s->db_s += (db - s->db_s) * catch_up;                       /* and a rise only slowly */
+        float t = clampf((db - s->db_s - 3.f) / 12.f, 0.f, 1.f);         /* how sudden this rise is */
+        float want = 1.f - v[0] * 0.9f * t;
+        s->g += (want - s->g) * gs;
+        float a = bright + (dark - bright) * clampf((1.f - s->g) * 2.5f * v[2], 0.f, 1.f);
+        s->lpl += a * (l[i] - s->lpl);
+        s->lpr += a * (r[i] - s->lpr);
+        l[i] = s->lpl * s->g;
+        r[i] = s->lpr * s->g;
+    }
+}
+
+const FxDef FX_SOFTEN = {
+    .key = "soften", .name = "SOFTEN", .about = "Rounds off attacks so plucks turn to pads",
+    .category = CAT_DYNAMICS, .nparams = 3,
+    .p = {
+        { "AMOUNT", 0.f, 1.f, 0.6f, CURVE_LIN, UNIT_PCT },
+        { "SPEED",  5.f, 300.f, 60.f, CURVE_EXP, UNIT_MS },
+        { "DULL",   0.f, 1.f, 0.5f, CURVE_LIN, UNIT_PCT },
+    },
+    .has_tail = 0, .tap_param = -1, .load = 0.03f,
+    .create = soften_create, .destroy = soften_destroy, .process = soften_process, .reset = soften_reset,
+};
+
+/* ======================= LIMITER ======================= */
+/* A safety ceiling: it looks a moment ahead and turns peaks down before they
+ * arrive, so nothing goes over. DRIVE pushes the sound up into it. */
+
+#define LIM_LEN 128
+typedef struct { float sr, bl[LIM_LEN], br[LIM_LEN]; int w, hold; float peak, g; } Limiter;
+
+static void *lim_create(float sr)
+{
+    Limiter *m = calloc(1, sizeof(Limiter));
+    if (!m) return NULL;
+    m->sr = sr;
+    m->g = 1.f;
+    return m;
+}
+static void lim_destroy(void *st) { free(st); }
+static void lim_reset(void *st) { Limiter *m = st; memset(m->bl, 0, sizeof(m->bl)); memset(m->br, 0, sizeof(m->br)); m->peak = 0; m->g = 1.f; m->hold = 0; }
+
+static void lim_process(void *st, float *l, float *r, int n, const float *v)
+{
+    Limiter *m = st;
+    /* v: drive db, ceiling db, release ms */
+    int la = (int)(0.0015f * m->sr);
+    if (la > LIM_LEN - 1) la = LIM_LEN - 1;
+    float drive = db_to_gain(v[0]), c = db_to_gain(v[1]);
+    float att = 1.f - expf(-3.f / (float)la), rel = 1.f - expf(-1.f / (v[2] * 0.001f * m->sr));
+    float pdec = expf(-1.f / (0.01f * m->sr));
+    for (int i = 0; i < n; i++) {
+        float xl = l[i] * drive, xr = r[i] * drive;
+        float x = fmaxf(fabsf(xl), fabsf(xr));
+        if (x >= m->peak) { m->peak = x; m->hold = la; }
+        else if (m->hold > 0) m->hold--;
+        else m->peak *= pdec;
+        float want = m->peak > c ? c / m->peak : 1.f;
+        m->g += (want - m->g) * (want < m->g ? att : rel);
+        m->bl[m->w] = xl; m->br[m->w] = xr;
+        int rd = (m->w - la) & (LIM_LEN - 1);
+        m->w = (m->w + 1) & (LIM_LEN - 1);
+        l[i] = clampf(m->bl[rd] * m->g, -c, c);
+        r[i] = clampf(m->br[rd] * m->g, -c, c);
+    }
+}
+
+const FxDef FX_LIMITER = {
+    .key = "limiter", .name = "LIMITER", .about = "A ceiling nothing goes over; DRIVE pushes up",
+    .category = CAT_DYNAMICS, .nparams = 3,
+    .p = {
+        { "DRIVE",   0.f, 18.f, 0.f, CURVE_LIN, UNIT_DB },
+        { "CEILING", -12.f, 0.f, -1.f, CURVE_LIN, UNIT_DB },
+        { "RELEASE", 20.f, 1000.f, 150.f, CURVE_EXP, UNIT_MS },
+    },
+    .has_tail = 0, .tap_param = -1, .load = 0.03f,
+    .create = lim_create, .destroy = lim_destroy, .process = lim_process, .reset = lim_reset,
 };

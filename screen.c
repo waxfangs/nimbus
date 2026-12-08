@@ -452,7 +452,7 @@ static void param_row(int x, int y, int w, const ParamDef *p, float knob, int se
     int x0 = 120, x1 = 380;
     if (fx_param_is_discrete(p)) {   /* separate compartments */
         int n = p->nlabels, cur = (int)fx_param_value(p, knob), cw = (x1 - x0) / (n > 0 ? n : 1);
-        for (int i = 0; i < n; i++) dr_round(x0 + i * cw + 1, y, cw - 2, 8, 2, i == cur ? hue : BOX_D, 1.f);
+        for (int i = 0; i < n; i++) dr_round(x0 + i * cw + 1, y, cw - 2, 8, 2, i == cur ? hue : col_mix(BOX_D, BOX_L, 0.5f), 1.f);
     } else {
         int xk = x0 + (int)((float)(x1 - x0) * knob);
         for (int xx = x0; xx < x1; xx += 3) dr_px(xx, y + 4, MOSS, 0.35f);   /* line left on the spool */

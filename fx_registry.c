@@ -22,17 +22,22 @@ extern const FxDef FX_BLOOM, FX_SPRING, FX_MULTI_TAP, FX_PITCH_ECHO, FX_FLANGER,
 extern const FxDef FX_INFINITE, FX_TILT, FX_CUT, FX_WARMTH, FX_ROTARY, FX_STUTTER, FX_HARMONY,
                    FX_SUB_OCTAVE, FX_CHOIR;
 extern const FxDef FX_GATE;
+/* batch 4 */
+extern const FxDef FX_CATHEDRAL, FX_CLOUD, FX_GHOST, FX_DUB_ECHO, FX_DUCK_ECHO, FX_ORBIT, FX_ENSEMBLE,
+                   FX_FREQ_SHIFT, FX_THROB, FX_VACTROL, FX_COMB, FX_SNH, FX_FUZZ, FX_OCEAN,
+                   FX_BREATH, FX_SOFTEN, FX_LIMITER, FX_STRETCH, FX_MEMORY, FX_WHALE, FX_PRISM, FX_DRONE_BED;
 
 /* Order here is the order in the effect picker (grouped by category on screen). */
 static const FxDef *ALL[] = {
-    &FX_HALL, &FX_SHIMMER, &FX_PLATE, &FX_BLOOM, &FX_SPRING, &FX_INFINITE,
-    &FX_TAPE_ECHO, &FX_REVERSE, &FX_PING_PONG, &FX_BLUR_ECHO, &FX_MULTI_TAP, &FX_PITCH_ECHO,
+    &FX_HALL, &FX_SHIMMER, &FX_PLATE, &FX_BLOOM, &FX_SPRING, &FX_INFINITE, &FX_CATHEDRAL, &FX_CLOUD, &FX_GHOST,
+    &FX_TAPE_ECHO, &FX_REVERSE, &FX_PING_PONG, &FX_BLUR_ECHO, &FX_MULTI_TAP, &FX_PITCH_ECHO, &FX_DUB_ECHO, &FX_DUCK_ECHO,
     &FX_CHORUS, &FX_TIDE, &FX_PHASER, &FX_TREMOLO, &FX_FLANGER, &FX_VIBRATO, &FX_ROTARY,
-    &FX_DRIFT, &FX_VOWEL, &FX_ENVELOPE, &FX_TILT, &FX_CUT,
-    &FX_TAPE_AGE, &FX_BITCRUSH, &FX_VINYL, &FX_RADIO, &FX_WARMTH,
-    &FX_SWELL, &FX_COMPRESSOR, &FX_GATE,
+    &FX_ORBIT, &FX_ENSEMBLE, &FX_FREQ_SHIFT, &FX_THROB,
+    &FX_DRIFT, &FX_VOWEL, &FX_ENVELOPE, &FX_TILT, &FX_CUT, &FX_VACTROL, &FX_COMB, &FX_SNH,
+    &FX_TAPE_AGE, &FX_BITCRUSH, &FX_VINYL, &FX_RADIO, &FX_WARMTH, &FX_FUZZ, &FX_OCEAN,
+    &FX_SWELL, &FX_COMPRESSOR, &FX_GATE, &FX_BREATH, &FX_SOFTEN, &FX_LIMITER,
     &FX_FREEZE, &FX_RESONATOR, &FX_GRAIN_CLOUD, &FX_RING_MOD, &FX_SPECTRAL_BLUR, &FX_DOPPLER,
-    &FX_STUTTER, &FX_HARMONY, &FX_SUB_OCTAVE, &FX_CHOIR,
+    &FX_STUTTER, &FX_HARMONY, &FX_SUB_OCTAVE, &FX_CHOIR, &FX_STRETCH, &FX_MEMORY, &FX_WHALE, &FX_PRISM, &FX_DRONE_BED,
 };
 #define NFX (int)(sizeof(ALL) / sizeof(ALL[0]))
 
@@ -111,6 +116,9 @@ void fx_param_format(const ParamDef *p, float k, char *out, int n)
     case UNIT_INT:   snprintf(out, n, "%d", (int)lrintf(v)); break;
     case UNIT_RATIO: snprintf(out, n, "%.1f:1", v); break;
     case UNIT_PER_SEC: snprintf(out, n, "%d/S", (int)lrintf(v)); break;
+    case UNIT_PER_MIN: snprintf(out, n, "%d/MIN", (int)lrintf(v)); break;
+    case UNIT_SEMI:  snprintf(out, n, "%d SEMI", (int)lrintf(v)); break;
+    case UNIT_TIMES: snprintf(out, n, v < 10.f ? "%.1fX" : "%.0fX", v); break;
     case UNIT_LABEL: {
         int i = (int)v;
         snprintf(out, n, "%s", (i >= 0 && i < p->nlabels) ? p->labels[i] : "?");
