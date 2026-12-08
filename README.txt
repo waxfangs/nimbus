@@ -34,8 +34,9 @@ Select + X          patch list: A load, Y save here (press twice), B back
 Select + A          save over the current patch (press twice)
 Select + L2 / R2    output level
 Select + B          input: auto / stereo / left / right / mono
+Select + Y          output: ADAPTER (the cable) / BRICK (its speaker)
 Select + Up / Down  screen brightness (also the Menu button)
-Select (hold)       show the controls
+Select (hold)       show the controls, and what's connected
 Select + Start      quit
 
 THE EFFECTS
@@ -59,4 +60,9 @@ left off in state.txt.
 SETTINGS
 controls.cfg: buffer size (lower = less delay), audio devices, buttons.
 
-If something's wrong, send log.txt from this folder.
+OUTPUT
+Select + Y switches between the adapter's headphone jack and the Brick's
+speaker. Nimbus remembers the choice. If the adapter is unplugged it falls
+back to the speaker, and goes back to the adapter when it returns.
+
+If something's wrong, send nimbus-log.txt from this folder.

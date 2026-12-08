@@ -140,8 +140,8 @@ static void header(const UiState *u)
         char used[12] = "";
         if (u->input_mode == INPUT_AUTO)
             snprintf(used, sizeof(used), u->m.input_used == INPUT_LEFT ? " L" : u->m.input_used == INPUT_RIGHT ? " R" : " ST");
-        snprintf(buf, sizeof(buf), "TRIM %+d   LEVEL %+d   INPUT %s%s   CPU %d%%   %d MS",
-                 (int)lrintf(u->trim_db), (int)lrintf(u->level_db), im, used,
+        snprintf(buf, sizeof(buf), "TRIM %+d  LEVEL %+d  IN %s%s  OUT %s  CPU %d%%  %d MS",
+                 (int)lrintf(u->trim_db), (int)lrintf(u->level_db), im, used, u->a.out_label,
                  (int)lrintf(u->a.load * 100.f), (int)lrintf(u->a.latency_ms));
         dr_text(14, 28, buf, 1, DIM, 0.9f);
     }
@@ -379,9 +379,9 @@ static void patch_list(const UiState *u)
     else dr_text_c(SCR_W / 2, 326, "A LOAD   Y SAVE HERE   B BACK", 1, DIM, 1.f);
 }
 
-static void help(void)
+static void help(const UiState *u)
 {
-    panel(20, 18, SCR_W - 40, 348, col(200, 190, 255));
+    panel(20, 12, SCR_W - 40, 360, col(200, 190, 255));
     static const char *L[][2] = {
         { G_LEFT " " G_RIGHT, "CHOOSE A SLOT" },
         { G_UP " " G_DOWN, "CHOOSE A SETTING" },
@@ -398,14 +398,35 @@ static void help(void)
         { "SEL + A", "SAVE OVER THIS PATCH (TWICE)" },
         { "SEL + L2/R2", "OUTPUT LEVEL" },
         { "SEL + B", "INPUT: AUTO/STEREO/LEFT/RIGHT/MONO" },
+        { "SEL + Y", "OUTPUT: ADAPTER / BRICK" },
         { "SEL + " G_UP " " G_DOWN, "SCREEN BRIGHTNESS" },
         { "SEL + START", "QUIT" },
     };
     int n = (int)(sizeof(L) / sizeof(L[0]));
     for (int i = 0; i < n; i++) {
-        dr_text(40, 32 + i * 19, L[i][0], 1, col(200, 190, 255), 1.f);
-        dr_text(168, 32 + i * 19, L[i][1], 1, SOFT, 1.f);
+        dr_text(40, 24 + i * 15, L[i][0], 1, col(200, 190, 255), 1.f);
+        dr_text(168, 24 + i * 15, L[i][1], 1, SOFT, 1.f);
     }
+    /* what Nimbus is connected to */
+    int y = 24 + n * 15 + 6;
+    dr_hline(40, SCR_W - 40, y - 4, DIM, 0.5f);
+    char buf[96];
+    snprintf(buf, sizeof(buf), "%.48s", u->a.in_ok ? u->a.in_name : "NOT FOUND");
+    dr_text(40, y + 2, "INPUT", 1, DIM, 1.f);
+    dr_text(100, y + 2, buf, 1, SOFT, 1.f);
+    snprintf(buf, sizeof(buf), "%s  %.40s", u->a.out_ok ? u->a.out_label : "-", u->a.out_ok ? u->a.out_name : "NOT FOUND");
+    dr_text(40, y + 16, "OUTPUT", 1, DIM, 1.f);
+    dr_text(100, y + 16, buf, 1, SOFT, 1.f);
+    OutChoice o[MAX_OUTS];
+    int no = audio_outputs(o, MAX_OUTS);
+    char all[160] = "";
+    for (int i = 0; i < no; i++) {
+        char one[48];
+        snprintf(one, sizeof(one), "%s%s", i ? "  /  " : "", o[i].label);
+        strncat(all, one, sizeof(all) - strlen(all) - 1);
+    }
+    snprintf(buf, sizeof(buf), "FOUND: %.60s   DRIVER %s", all, u->a.driver);
+    dr_text(40, y + 30, buf, 1, DIM, 1.f);
 }
 
 /* ---------- frame ---------- */
@@ -438,7 +459,7 @@ void screen_draw(uint32_t *fb, const UiState *u)
     footer(u);
     if (u->picker) picker(u);
     else if (u->patches) patch_list(u);
-    else if (u->help) help();
+    else if (u->help) help(u);
 
     static const float BRIGHT[5] = { 0.75f, 0.9f, 1.f, 1.2f, 1.4f };
     dr_brightness(BRIGHT[u->brightness < 0 ? 0 : u->brightness > 4 ? 4 : u->brightness]);

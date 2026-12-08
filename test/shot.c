@@ -6,6 +6,15 @@
 #include "../screen.h"
 #include "../patch.h"
 
+/* stand-in for the real device list (audio.c needs SDL) */
+int audio_outputs(OutChoice *o, int max)
+{
+    if (max < 2) return 0;
+    snprintf(o[0].key, sizeof(o[0].key), "alsa:audiocodec"); snprintf(o[0].label, sizeof(o[0].label), "BRICK"); snprintf(o[0].name, sizeof(o[0].name), "audiocodec");
+    snprintf(o[1].key, sizeof(o[1].key), "alsa:Device"); snprintf(o[1].label, sizeof(o[1].label), "ADAPTER"); snprintf(o[1].name, sizeof(o[1].name), "USB Audio Device");
+    return 2;
+}
+
 static void save(const char *name, const uint32_t *fb)
 {
     char path[128];
@@ -36,6 +45,10 @@ int main(void)
     u.m.slot[0] = 0.2f; u.m.slot[1] = 0.12f; u.m.slot[2] = 0.3f;
     u.m.input_used = INPUT_LEFT;
     u.a.in_ok = u.a.out_ok = 1; u.a.load = 0.11f; u.a.latency_ms = 16;
+    snprintf(u.a.out_label, sizeof(u.a.out_label), "ADAPTER");
+    snprintf(u.a.out_name, sizeof(u.a.out_name), "USB Audio Device");
+    snprintf(u.a.in_name, sizeof(u.a.in_name), "USB Audio Device, USB Audio");
+    snprintf(u.a.driver, sizeof(u.a.driver), "alsa");
     u.brightness = 2;
     u.sel_slot = 2; u.sel_param = 1;
     screen_draw(fb, &u); save("1-main", fb);

@@ -300,6 +300,7 @@ void engine_get(SlotSpec spec[NSLOTS])
 void engine_set_trim(float db) { trim_g = db_to_gain(clampf(db, -24.f, 24.f)); }
 void engine_set_level(float db) { level_g = db_to_gain(clampf(db, -30.f, 6.f)); }
 void engine_set_mute(int m) { muted = m ? 1 : 0; }
+void engine_duck(int down) { gate_target = down ? 0.f : 1.f; }
 int  engine_muted(void) { return muted; }
 void engine_set_input_mode(int m) { if (m >= 0 && m < INPUT_MODES) input_mode = m; }
 

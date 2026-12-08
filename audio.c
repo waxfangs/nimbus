@@ -1,24 +1,29 @@
 /* Nimbus - sound in and out */
 #include <SDL.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <ctype.h>
+#include <unistd.h>
 #include "audio.h"
 #include "engine.h"
+#include "log.h"
 
 #define RING_FRAMES 16384            /* power of two */
 #define MAX_FRAMES 4096
 
 static AudioConfig cfg;
 static SDL_AudioDeviceID in_dev, out_dev;
-static char in_name[64], out_name[64];
+static char in_name[64];
+static OutChoice out_open;           /* the output that is open now */
+static int out_fallback;
 static int in_frames, out_frames, rate;
 static double next_try;
 
 /* single-producer single-consumer ring of interleaved stereo frames */
 static float ring[RING_FRAMES * 2];
 static volatile unsigned ring_w, ring_r;
-static int priming = 1;
+static volatile int priming = 1;
 static volatile unsigned dropouts;
 static volatile float load;
 
@@ -33,6 +38,12 @@ static int contains_ci(const char *hay, const char *needle)
         if (i == n) return 1;
     }
     return 0;
+}
+
+static const char *driver(void)
+{
+    const char *d = SDL_GetCurrentAudioDriver();
+    return d ? d : "?";
 }
 
 /* ---------- callbacks (audio threads) ---------- */
@@ -97,31 +108,85 @@ static void playback_cb(void *ud, Uint8 *stream, int len)
     load = load * 0.9f + l * 0.1f;
 }
 
-/* ---------- devices ---------- */
+/* ---------- the list of outputs ---------- */
 
-static const char *pick(int capture, const char *want)
+/* ALSA: read the cards straight from the kernel.
+ * " 1 [Device         ]: USB-Audio - USB Audio Device" */
+static int alsa_outputs(OutChoice *o, int max)
 {
-    int n = SDL_GetNumAudioDevices(capture);
-    if (!strcmp(want, "auto")) {
-        for (int i = 0; i < n; i++) {
-            const char *nm = SDL_GetAudioDeviceName(i, capture);
-            if (nm && contains_ci(nm, "usb")) return nm;
-        }
-        if (capture) {   /* skip pulse "Monitor of ..." loopbacks */
-            for (int i = 0; i < n; i++) {
-                const char *nm = SDL_GetAudioDeviceName(i, capture);
-                if (nm && !contains_ci(nm, "monitor")) return nm;
-            }
-        }
-        return NULL;   /* system default */
+    FILE *f = fopen("/proc/asound/cards", "r");
+    if (!f) return 0;
+    int n = 0;
+    char line[256];
+    while (n < max && fgets(line, sizeof(line), f)) {
+        int num;
+        char id[32], drv[32], longname[64];
+        if (sscanf(line, " %d [%31[^] ] %*[^:]: %31s - %63[^\n]", &num, id, drv, longname) != 4) continue;
+        char pcm[64];
+        snprintf(pcm, sizeof(pcm), "/proc/asound/card%d/pcm0p", num);
+        if (access(pcm, F_OK) != 0) continue;   /* no playback on this card */
+        int usb = contains_ci(drv, "usb");
+        snprintf(o[n].key, sizeof(o[n].key), "alsa:%s", id);
+        snprintf(o[n].label, sizeof(o[n].label), "%s", usb ? "ADAPTER" : "BRICK");
+        snprintf(o[n].name, sizeof(o[n].name), "%s", longname);
+        n++;
     }
-    if (!strcmp(want, "default")) return NULL;
-    for (int i = 0; i < n; i++) {
-        const char *nm = SDL_GetAudioDeviceName(i, capture);
-        if (nm && contains_ci(nm, want)) return nm;
-    }
-    return NULL;
+    fclose(f);
+    return n;
 }
+
+static int sdl_outputs(OutChoice *o, int max)
+{
+    int n = 0, count = SDL_GetNumAudioDevices(0);
+    for (int i = 0; i < count && n < max; i++) {
+        const char *nm = SDL_GetAudioDeviceName(i, 0);
+        if (!nm) continue;
+        snprintf(o[n].key, sizeof(o[n].key), "sdl:%s", nm);
+        snprintf(o[n].label, sizeof(o[n].label), "%s", contains_ci(nm, "usb") ? "ADAPTER" : "BRICK");
+        snprintf(o[n].name, sizeof(o[n].name), "%s", nm);
+        n++;
+    }
+    if (n == 0 && max > 0) {
+        snprintf(o[0].key, sizeof(o[0].key), "default");
+        snprintf(o[0].label, sizeof(o[0].label), "SYSTEM");
+        snprintf(o[0].name, sizeof(o[0].name), "system default");
+        n = 1;
+    }
+    return n;
+}
+
+int audio_outputs(OutChoice *o, int max)
+{
+    int n = 0;
+    if (!strcmp(driver(), "alsa")) n = alsa_outputs(o, max);
+    if (n == 0) n = sdl_outputs(o, max);
+    return n;
+}
+
+int audio_output_current(const OutChoice *list, int n)
+{
+    if (!out_dev) return -1;
+    for (int i = 0; i < n; i++) if (!strcmp(list[i].key, out_open.key)) return i;
+    return -1;
+}
+
+const char *audio_output_pref(void) { return cfg.out_dev; }
+
+/* the output to use: the chosen one if present, else the adapter, else the first */
+static int resolve(const OutChoice *o, int n, int *fallback)
+{
+    *fallback = 0;
+    if (strcmp(cfg.out_dev, "auto") != 0) {
+        for (int i = 0; i < n; i++) if (!strcmp(o[i].key, cfg.out_dev)) return i;
+        /* older settings may hold part of a device name */
+        for (int i = 0; i < n; i++) if (contains_ci(o[i].name, cfg.out_dev)) return i;
+        *fallback = 1;
+    }
+    for (int i = 0; i < n; i++) if (!strcmp(o[i].label, "ADAPTER")) return i;
+    return n > 0 ? 0 : -1;
+}
+
+/* ---------- devices ---------- */
 
 static void list_devices(void)
 {
@@ -129,14 +194,18 @@ static void list_devices(void)
     int ni = SDL_GetNumAudioDevices(1), no = SDL_GetNumAudioDevices(0);
     if (ni == last_in && no == last_out) return;
     last_in = ni; last_out = no;
-    printf("audio driver: %s\n", SDL_GetCurrentAudioDriver() ? SDL_GetCurrentAudioDriver() : "?");
-    printf("inputs (%d):\n", ni);
-    for (int i = 0; i < ni; i++) printf("  %s\n", SDL_GetAudioDeviceName(i, 1));
-    printf("outputs (%d):\n", no);
-    for (int i = 0; i < no; i++) printf("  %s\n", SDL_GetAudioDeviceName(i, 0));
+    nlog("audio driver: %s", driver());
+    nlog("SDL inputs (%d):", ni);
+    for (int i = 0; i < ni; i++) nlog("  %s", SDL_GetAudioDeviceName(i, 1));
+    nlog("SDL outputs (%d):", no);
+    for (int i = 0; i < no; i++) nlog("  %s", SDL_GetAudioDeviceName(i, 0));
+    OutChoice o[MAX_OUTS];
+    int n = audio_outputs(o, MAX_OUTS);
+    nlog("output choices (%d):", n);
+    for (int i = 0; i < n; i++) nlog("  %-8s %s  [%s]", o[i].label, o[i].name, o[i].key);
 }
 
-static SDL_AudioDeviceID open_dev(int capture, const char *name, int *frames_out)
+static SDL_AudioDeviceID open_dev(int capture, const char *name, const char *alsa_dev, int *frames_out)
 {
     SDL_AudioSpec want, have;
     SDL_zero(want);
@@ -145,43 +214,81 @@ static SDL_AudioDeviceID open_dev(int capture, const char *name, int *frames_out
     want.channels = 2;
     want.samples = (Uint16)cfg.frames;
     want.callback = capture ? capture_cb : playback_cb;
+    if (alsa_dev) setenv("AUDIODEV", alsa_dev, 1);   /* SDL's ALSA driver opens this for the default device */
     SDL_AudioDeviceID id = SDL_OpenAudioDevice(name, capture, &want, &have, 0);
+    if (alsa_dev) unsetenv("AUDIODEV");
+    const char *what = alsa_dev ? alsa_dev : name ? name : "(default)";
     if (!id) {
-        static char last[2][160];   /* log each failure once, not every retry */
-        char msg[160];
-        snprintf(msg, sizeof(msg), "'%s': %s", name ? name : "(default)", SDL_GetError());
-        if (strcmp(msg, last[capture])) { printf("%s %s\n", capture ? "input" : "output", msg); snprintf(last[capture], sizeof(last[capture]), "%s", msg); }
+        static char last[2][200];   /* log each failure once, not every retry */
+        char msg[200];
+        snprintf(msg, sizeof(msg), "'%s': %s", what, SDL_GetError());
+        if (strcmp(msg, last[capture])) { nlog("%s failed %s", capture ? "input" : "output", msg); snprintf(last[capture], sizeof(last[capture]), "%s", msg); }
         return 0;
     }
     *frames_out = have.samples;
-    printf("%s open: '%s' %d Hz, %d frames\n", capture ? "input" : "output", name ? name : "(default)", have.freq, have.samples);
+    nlog("%s open: '%s' %d Hz, %d frames", capture ? "input" : "output", what, have.freq, have.samples);
     return id;
+}
+
+static int open_output(const OutChoice *c)
+{
+    char alsa[64];
+    const char *name = NULL, *dev = NULL;
+    if (!strncmp(c->key, "alsa:", 5)) { snprintf(alsa, sizeof(alsa), "plughw:CARD=%s,DEV=0", c->key + 5); dev = alsa; }
+    else if (!strncmp(c->key, "sdl:", 4)) name = c->key + 4;
+    SDL_AudioDeviceID id = open_dev(0, name, dev, &out_frames);
+    if (!id) return 0;
+    /* start clean: whatever piled up in the input while there was no output is dropped */
+    __atomic_store_n(&ring_r, __atomic_load_n(&ring_w, __ATOMIC_ACQUIRE), __ATOMIC_RELEASE);
+    priming = 1;
+    out_open = *c;
+    out_dev = id;
+    SDL_PauseAudioDevice(out_dev, 0);
+    return 1;
+}
+
+static void open_best_output(void)
+{
+    OutChoice o[MAX_OUTS];
+    int n = audio_outputs(o, MAX_OUTS), fb;
+    int i = resolve(o, n, &fb);
+    if (i >= 0 && open_output(&o[i])) { out_fallback = fb; return; }
+    /* the chosen card wouldn't open: try the others, then the system default */
+    for (int k = 0; k < n; k++) if (k != i && open_output(&o[k])) { out_fallback = 1; return; }
+    OutChoice def = { "default", "SYSTEM", "system default" };
+    if (open_output(&def)) out_fallback = 1;
+}
+
+static void close_output(void)
+{
+    if (!out_dev) return;
+    SDL_CloseAudioDevice(out_dev);
+    out_dev = 0;
 }
 
 static void try_open(void)
 {
     list_devices();
-    if (!out_dev) {
-        const char *nm = pick(0, cfg.out_dev);
-        snprintf(out_name, sizeof(out_name), "%s", nm ? nm : "default");
-        out_dev = open_dev(0, nm, &out_frames);
-        if (out_dev) SDL_PauseAudioDevice(out_dev, 0);
-    }
+    if (!out_dev) open_best_output();
     if (!in_dev && strcmp(cfg.in_dev, "none") != 0) {
-        const char *nm = pick(1, cfg.in_dev);
-        {
-            snprintf(in_name, sizeof(in_name), "%s", nm ? nm : "default");
-            int f = 0;
-            SDL_AudioDeviceID id = open_dev(1, nm, &f);
-            if (id) {
-                if (out_dev) SDL_LockAudioDevice(out_dev);
-                __atomic_store_n(&ring_r, __atomic_load_n(&ring_w, __ATOMIC_ACQUIRE), __ATOMIC_RELEASE);
-                priming = 1;
-                in_frames = f;
-                in_dev = id;
-                if (out_dev) SDL_UnlockAudioDevice(out_dev);
-                SDL_PauseAudioDevice(in_dev, 0);
-            }
+        const char *nm = NULL;
+        int n = SDL_GetNumAudioDevices(1);
+        if (strcmp(cfg.in_dev, "auto") != 0) {
+            for (int i = 0; i < n && !nm; i++) { const char *d = SDL_GetAudioDeviceName(i, 1); if (d && contains_ci(d, cfg.in_dev)) nm = d; }
+        } else {
+            for (int i = 0; i < n && !nm; i++) { const char *d = SDL_GetAudioDeviceName(i, 1); if (d && contains_ci(d, "usb")) nm = d; }
+        }
+        snprintf(in_name, sizeof(in_name), "%s", nm ? nm : "default");
+        int f = 0;
+        SDL_AudioDeviceID id = open_dev(1, nm, NULL, &f);
+        if (id) {
+            if (out_dev) SDL_LockAudioDevice(out_dev);
+            __atomic_store_n(&ring_r, __atomic_load_n(&ring_w, __ATOMIC_ACQUIRE), __ATOMIC_RELEASE);
+            priming = 1;
+            in_frames = f;
+            in_dev = id;
+            if (out_dev) SDL_UnlockAudioDevice(out_dev);
+            SDL_PauseAudioDevice(in_dev, 0);
         }
     }
 }
@@ -191,32 +298,50 @@ void audio_start(const AudioConfig *c)
     cfg = *c;
     if (cfg.frames < 64) cfg.frames = 64;
     if (cfg.frames > 2048) cfg.frames = 2048;
+    if (!cfg.out_dev[0]) snprintf(cfg.out_dev, sizeof(cfg.out_dev), "auto");
     rate = cfg.rate > 0 ? cfg.rate : 48000;
     try_open();
 }
 
+void audio_choose_output(const char *key)
+{
+    snprintf(cfg.out_dev, sizeof(cfg.out_dev), "%s", key);
+    engine_duck(1);
+    SDL_Delay(25);
+    close_output();
+    open_best_output();
+    engine_duck(0);
+}
+
 void audio_poll(double now)
 {
-    if (in_dev && out_dev) return;
     if (now < next_try) return;
-    next_try = now + 3.0;
+    if (in_dev && out_dev && !out_fallback) return;
+    next_try = now + 2.0;
+    if (out_dev && out_fallback) {   /* the chosen output came back? */
+        OutChoice o[MAX_OUTS];
+        int n = audio_outputs(o, MAX_OUTS), fb;
+        int i = resolve(o, n, &fb);
+        if (!fb && i >= 0 && strcmp(o[i].key, out_open.key) != 0) {
+            nlog("chosen output is back: %s", o[i].name);
+            audio_choose_output(cfg.out_dev);
+        }
+    }
     try_open();
 }
 
 void audio_device_event(int added, int iscapture, unsigned id)
 {
-    if (added) { next_try = 0; return; }
-    if (iscapture && id == in_dev) {
+    if (!added && iscapture && id == in_dev) {
         if (out_dev) SDL_LockAudioDevice(out_dev);
         SDL_AudioDeviceID d = in_dev;
         in_dev = 0;
         if (out_dev) SDL_UnlockAudioDevice(out_dev);
         SDL_CloseAudioDevice(d);
-        printf("input unplugged\n");
-    } else if (!iscapture && id == out_dev) {
-        SDL_CloseAudioDevice(out_dev);
-        out_dev = 0;
-        printf("output unplugged\n");
+        nlog("input unplugged");
+    } else if (!added && !iscapture && id == out_dev) {
+        close_output();
+        nlog("output unplugged");
     }
     next_try = 0;
 }
@@ -224,7 +349,7 @@ void audio_device_event(int added, int iscapture, unsigned id)
 void audio_stop(void)
 {
     if (in_dev) { SDL_CloseAudioDevice(in_dev); in_dev = 0; }
-    if (out_dev) { SDL_CloseAudioDevice(out_dev); out_dev = 0; }
+    close_output();
 }
 
 void audio_status(AudioStatus *s)
@@ -232,7 +357,10 @@ void audio_status(AudioStatus *s)
     s->in_ok = in_dev != 0;
     s->out_ok = out_dev != 0;
     snprintf(s->in_name, sizeof(s->in_name), "%s", in_dev ? in_name : "-");
-    snprintf(s->out_name, sizeof(s->out_name), "%s", out_dev ? out_name : "-");
+    snprintf(s->out_name, sizeof(s->out_name), "%s", out_dev ? out_open.name : "-");
+    snprintf(s->out_label, sizeof(s->out_label), "%s", out_dev ? out_open.label : "-");
+    snprintf(s->driver, sizeof(s->driver), "%s", driver());
+    s->out_fallback = out_fallback;
     s->rate = rate;
     s->frames = out_frames;
     s->load = load;

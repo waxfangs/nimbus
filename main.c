@@ -12,8 +12,9 @@
 #include "audio.h"
 #include "patch.h"
 #include "screen.h"
+#include "log.h"
 
-#define VERSION "0.1"
+#define VERSION "0.2"
 
 enum { B_UP, B_DOWN, B_LEFT, B_RIGHT, B_A, B_B, B_X, B_Y,
        B_L1, B_R1, B_L2, B_R2, B_START, B_SELECT, B_MENU, B_COUNT };
@@ -100,7 +101,7 @@ static void save_state(void)
 {
     FILE *f = fopen("state.txt.tmp", "w");
     if (!f) return;
-    fprintf(f, "patch %d\ntrim %.1f\nlevel %.1f\ninput %d\nbrightness %d\n", cur_patch + 1, trim_db, level_db, input_mode, brightness);
+    fprintf(f, "patch %d\ntrim %.1f\nlevel %.1f\ninput %d\nbrightness %d\noutput %s\n", cur_patch + 1, trim_db, level_db, input_mode, brightness, audio_output_pref());
     SlotSpec spec[NSLOTS];
     engine_get(spec);
     for (int i = 0; i < NSLOTS; i++) patch_write_slot(f, i, &spec[i]);
@@ -122,6 +123,11 @@ static int load_state(void)
     while (fgets(line, sizeof(line), f)) {
         char k[32]; float v; int idx; SlotSpec s;
         if (patch_parse_slot(line, &idx, &s)) { spec[idx] = s; chain = 1; continue; }
+        if (!strncmp(line, "output ", 7)) {   /* the output chosen with Select + Y */
+            snprintf(acfg.out_dev, sizeof(acfg.out_dev), "%.95s", line + 7);
+            acfg.out_dev[strcspn(acfg.out_dev, "\r\n")] = 0;
+            continue;
+        }
         if (sscanf(line, "%31s %f", k, &v) != 2) continue;
         if (!strcmp(k, "patch")) cur_patch = (int)v - 1;
         else if (!strcmp(k, "trim")) trim_db = v;
@@ -259,6 +265,21 @@ static void picker_choose(void)
     mark_dirty();
 }
 
+static void next_output(void)
+{
+    OutChoice o[MAX_OUTS];
+    int n = audio_outputs(o, MAX_OUTS);
+    if (n <= 1) { say("ONLY ONE OUTPUT FOUND"); return; }
+    int cur = audio_output_current(o, n);
+    int next = (cur + 1) % n;
+    audio_choose_output(o[next].key);
+    AudioStatus a;
+    audio_status(&a);
+    if (a.out_ok) say("OUTPUT: %s (%.28s)", a.out_label, a.out_name);
+    else say("THAT OUTPUT WOULDN'T OPEN");
+    mark_dirty();
+}
+
 /* ---------- buttons ---------- */
 
 static void start_repeat(int b, double now) { rep_btn = b; rep_count = 0; rep_next = now + 0.38; }
@@ -276,6 +297,7 @@ static void press(int b)
         select_used = 1;
         help_on = 0;
         switch (b) {
+        case B_Y: y_used = 1; next_output(); break;
         case B_L1: step_patch(-1); break;
         case B_R1: step_patch(1); break;
         case B_X: picker = 0; patches_open = 1; patch_sel = cur_patch; patch_confirm = 0; break;
@@ -472,12 +494,13 @@ int main(int argc, char **argv)
     signal(SIGTERM, on_signal);
     signal(SIGINT, on_signal);
     setvbuf(stdout, NULL, _IOLBF, 0);
-    printf("Nimbus %s\n", VERSION);
+    nlog_open("nimbus-log.txt");
+    nlog("Nimbus %s", VERSION);
 
     load_config();
     if (strcmp(audio_driver, "auto") != 0) setenv("SDL_AUDIODRIVER", audio_driver, 1);
     if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_GAMECONTROLLER | SDL_INIT_JOYSTICK) != 0) {
-        printf("SDL_Init failed: %s\n", SDL_GetError());
+        nlog("SDL_Init failed: %s", SDL_GetError());
         return 1;
     }
     perf0 = SDL_GetPerformanceCounter();
@@ -486,19 +509,19 @@ int main(int argc, char **argv)
     SDL_Window *win = SDL_CreateWindow("Nimbus", SDL_WINDOWPOS_UNDEFINED, SDL_WINDOWPOS_UNDEFINED,
                                        1024, 768, SDL_WINDOW_FULLSCREEN_DESKTOP);
     if (!win) win = SDL_CreateWindow("Nimbus", 0, 0, 1024, 768, 0);
-    if (!win) { printf("window failed: %s\n", SDL_GetError()); return 1; }
+    if (!win) { nlog("window failed: %s", SDL_GetError()); return 1; }
     SDL_ShowCursor(SDL_DISABLE);
     SDL_Renderer *ren = SDL_CreateRenderer(win, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
     if (!ren) ren = SDL_CreateRenderer(win, -1, SDL_RENDERER_SOFTWARE);
-    if (!ren) { printf("renderer failed: %s\n", SDL_GetError()); return 1; }
+    if (!ren) { nlog("renderer failed: %s", SDL_GetError()); return 1; }
     SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "0");   /* crisp pixels */
     SDL_Texture *tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, SCR_W, SCR_H);
 
     SDL_GameController *pad = NULL;
     SDL_Joystick *joy = NULL;
-    printf("joysticks: %d\n", SDL_NumJoysticks());
+    nlog("joysticks: %d", SDL_NumJoysticks());
     for (int i = 0; i < SDL_NumJoysticks(); i++) {
-        printf("  %d: %s (mapped: %s)\n", i, SDL_JoystickNameForIndex(i), SDL_IsGameController(i) ? "yes" : "no");
+        nlog("  %d: %s (mapped: %s)", i, SDL_JoystickNameForIndex(i), SDL_IsGameController(i) ? "yes" : "no");
         if (!pad && !joy) {
             if (SDL_IsGameController(i)) pad = SDL_GameControllerOpen(i);
             else joy = SDL_JoystickOpen(i);
@@ -540,7 +563,7 @@ int main(int argc, char **argv)
             case SDL_JOYBUTTONDOWN:
             case SDL_JOYBUTTONUP:
                 if (pad) break;
-                if (e.type == SDL_JOYBUTTONDOWN) printf("raw button %d down\n", e.jbutton.button);
+                if (e.type == SDL_JOYBUTTONDOWN) nlog("raw button %d down", e.jbutton.button);
                 for (int b = 0; b < B_COUNT; b++)
                     if (raw_btn[b] == e.jbutton.button) {
                         if (e.type == SDL_JOYBUTTONDOWN) press(b); else release(b);
@@ -596,6 +619,14 @@ int main(int argc, char **argv)
         ui.edited = !patch_same(patch_get(cur_patch), spec);
         engine_meters(&ui.m);
         audio_status(&ui.a);
+        {
+            static char last_out[80] = "";
+            char now_out[80];
+            snprintf(now_out, sizeof(now_out), "%s|%s", ui.a.out_label, ui.a.out_name);
+            if (last_out[0] && strcmp(now_out, last_out) != 0 && ui.a.out_ok)
+                say("OUTPUT: %s (%.24s)%s", ui.a.out_label, ui.a.out_name, ui.a.out_fallback ? " - CHOSEN ONE MISSING" : "");
+            if (ui.a.out_ok) snprintf(last_out, sizeof(last_out), "%s", now_out);
+        }
         ui.trim_db = trim_db;
         ui.level_db = level_db;
         ui.input_mode = input_mode;
@@ -632,6 +663,7 @@ int main(int argc, char **argv)
     SDL_DestroyRenderer(ren);
     SDL_DestroyWindow(win);
     SDL_Quit();
-    printf("bye\n");
+    nlog("bye");
+    nlog_close();
     return 0;
 }
