@@ -1,4 +1,4 @@
-/* Tacklebox - sound in and out */
+/* RACK - sound in and out */
 #include <SDL.h>
 #include <stdio.h>
 #include <stdlib.h>

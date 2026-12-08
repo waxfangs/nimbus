@@ -1,4 +1,4 @@
-/* Tacklebox - filters: DRIFT, VOWEL, ENVELOPE, TILT EQ, CUT, CHOIR, VACTROL, COMB, S&H FILTER */
+/* RACK - filters: DRIFT, VOWEL, ENVELOPE, TILT EQ, CUT, CHOIR, VACTROL, COMB, S&H FILTER */
 #include <stdlib.h>
 #include "fx.h"
 #include "dsp.h"

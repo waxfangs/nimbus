@@ -1,4 +1,4 @@
-/* Tacklebox - dynamics: SWELL, COMPRESSOR, GATE, BREATH, SOFTEN, LIMITER */
+/* RACK - dynamics: SWELL, COMPRESSOR, GATE, BREATH, SOFTEN, LIMITER */
 #include <stdlib.h>
 #include "fx.h"
 #include "dsp.h"

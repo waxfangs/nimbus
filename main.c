@@ -1,4 +1,4 @@
-/* Tacklebox - a portable effects box for the TrimUI Brick.
+/* RACK - a portable effects box for the TrimUI Brick.
  * Synth in through a USB-C audio adapter, six chainable effects, out to
  * headphones or a speaker. This file is the shell: settings, buttons, screen. */
 #include <SDL.h>
@@ -17,7 +17,7 @@
 #include "battery.h"
 #include "linemix.h"
 
-#define VERSION "1.3"
+#define VERSION "2.0"
 
 enum { B_UP, B_DOWN, B_LEFT, B_RIGHT, B_A, B_B, B_X, B_Y,
        B_L1, B_R1, B_L2, B_R2, B_START, B_SELECT, B_MENU, B_COUNT };
@@ -370,7 +370,7 @@ static void picker_choose(void)
     if (def != sel_fx()) {
         if (!engine_set_fx(sel_slot, def)) { say("NOT ENOUGH MEMORY FOR THAT"); return; }
         sel_param_of[sel_slot] = 0;
-        say("HOOK %d: %s", sel_slot + 1, def->name);
+        say("SLOT %d: %s", sel_slot + 1, def->name);
         mark_dirty();
     }
     mode = M_SETTINGS;   /* straight on to shaping it */
@@ -564,7 +564,7 @@ static void press(int b)
         switch (b) {
         case B_LEFT:  carry(-1); break;
         case B_RIGHT: carry(1); break;
-        case B_A:     mode = M_CHAIN; if (sel_slot != move_from) say("MOVED TO HOOK %d", sel_slot + 1); break;
+        case B_A:     mode = M_CHAIN; if (sel_slot != move_from) say("MOVED TO SLOT %d", sel_slot + 1); break;
         case B_B:     while (sel_slot != move_from) carry(sel_slot < move_from ? 1 : -1); mode = M_CHAIN; break;
         }
         break;
@@ -572,10 +572,11 @@ static void press(int b)
     case M_PICKER: {
         int n = picker_count();
         switch (b) {
-        case B_LEFT:  pick_cat = (pick_cat + CAT_COUNT - 1) % CAT_COUNT; pick_item = 0; break;
-        case B_RIGHT: pick_cat = (pick_cat + 1) % CAT_COUNT; pick_item = 0; break;
-        case B_UP:    if (n) pick_item = (pick_item + n - 1) % n; break;
-        case B_DOWN:  if (n) pick_item = (pick_item + 1) % n; break;
+        /* the modules sit side by side: left / right walks along them, up / down changes the kind */
+        case B_UP: case B_L1:    pick_cat = (pick_cat + CAT_COUNT - 1) % CAT_COUNT; pick_item = 0; break;
+        case B_DOWN: case B_R1:  pick_cat = (pick_cat + 1) % CAT_COUNT; pick_item = 0; break;
+        case B_LEFT:  if (n) pick_item = (pick_item + n - 1) % n; break;
+        case B_RIGHT: if (n) pick_item = (pick_item + 1) % n; break;
         case B_A:     picker_choose(); break;
         case B_B:     mode = M_CHAIN; break;
         }
@@ -713,8 +714,8 @@ int main(int argc, char **argv)
     signal(SIGTERM, on_signal);
     signal(SIGINT, on_signal);
     setvbuf(stdout, NULL, _IOLBF, 0);
-    nlog_open("tacklebox-log.txt");
-    nlog("Tacklebox %s", VERSION);
+    nlog_open("rack-log.txt");
+    nlog("RACK %s", VERSION);
 
     load_config();
     if (strcmp(audio_driver, "auto") != 0) setenv("SDL_AUDIODRIVER", audio_driver, 1);
@@ -725,9 +726,9 @@ int main(int argc, char **argv)
     perf0 = SDL_GetPerformanceCounter();
     SDL_GameControllerAddMappingsFromFile("gamecontrollerdb.txt");
 
-    SDL_Window *win = SDL_CreateWindow("Tacklebox", SDL_WINDOWPOS_UNDEFINED, SDL_WINDOWPOS_UNDEFINED,
+    SDL_Window *win = SDL_CreateWindow("RACK", SDL_WINDOWPOS_UNDEFINED, SDL_WINDOWPOS_UNDEFINED,
                                        1024, 768, SDL_WINDOW_FULLSCREEN_DESKTOP);
-    if (!win) win = SDL_CreateWindow("Tacklebox", 0, 0, 1024, 768, 0);
+    if (!win) win = SDL_CreateWindow("RACK", 0, 0, 1024, 768, 0);
     if (!win) { nlog("window failed: %s", SDL_GetError()); return 1; }
     SDL_ShowCursor(SDL_DISABLE);
     SDL_Renderer *ren = SDL_CreateRenderer(win, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
@@ -739,7 +740,7 @@ int main(int argc, char **argv)
     g_ren = ren; g_tex = tex; g_fb = fb;
     screen_init();
     splash_t0 = clock_now();
-    splash_frame("WAKING UP");
+    splash_frame("POWERING UP");
 
     SDL_GameController *pad = NULL;
     SDL_Joystick *joy = NULL;
@@ -754,7 +755,7 @@ int main(int argc, char **argv)
 
     engine_init((float)acfg.rate);
     engine_set_lock(audio_lock, audio_unlock);
-    splash_frame("OPENING THE TACKLE BOX");
+    splash_frame("LOADING PATCHES");
     patch_init("patches.txt");
     if (!load_state()) load_patch(cur_patch);
     if (patch_moved(cur_patch) >= 0) cur_patch = patch_moved(cur_patch);   /* it moved up past the presets */

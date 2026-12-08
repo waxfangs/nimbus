@@ -14,14 +14,14 @@ UI   = screen.c draw.c
 SRC  = main.c audio.c log.c battery.c surprise.c linemix.c $(UI) $(CORE)
 HDR  = $(wildcard *.h)
 
-tacklebox: $(SRC) $(HDR)
+rack: $(SRC) $(HDR)
 > $(CC) $(CFLAGS) $(SDL_CFLAGS) -o $@ $(SRC) $(SDL_LIBS) -lm
 
-port: tacklebox
-> rm -rf dist && mkdir -p dist/ports/tacklebox
-> cp Tacklebox.sh Tacklebox.sh.keys dist/ports/
-> cp tacklebox controls.cfg README.txt dist/ports/tacklebox/
-> chmod +x dist/ports/Tacklebox.sh dist/ports/tacklebox/tacklebox
+port: rack
+> rm -rf dist && mkdir -p dist/ports/rack
+> cp RACK.sh RACK.sh.keys dist/ports/
+> cp rack controls.cfg README.txt dist/ports/rack/
+> chmod +x dist/ports/RACK.sh dist/ports/rack/rack
 
 # PC-only checks: every effect, the chain, and screen images
 test: $(CORE) $(HDR) test/fxtest.c test/enginetest.c
@@ -32,6 +32,6 @@ shots: $(CORE) $(UI) $(HDR) test/shot.c
 > mkdir -p shots && $(CC) $(CFLAGS) -o shot test/shot.c $(UI) $(CORE) -lm && ./shot
 
 clean:
-> rm -rf tacklebox dist fxtest enginetest shot shots
+> rm -rf rack dist fxtest enginetest shot shots
 
 .PHONY: port test shots clean

@@ -1,4 +1,4 @@
-name: Build Tacklebox
+name: Build RACK
 
 on:
   push:
@@ -24,5 +24,5 @@ jobs:
         run: sh build-docker.sh
       - uses: actions/upload-artifact@v4
         with:
-          name: tacklebox-knulli-port
+          name: rack-knulli-port
           path: dist/ports

@@ -1,4 +1,4 @@
-/* Tacklebox - the list of effects, and parameter mapping/formatting */
+/* RACK - the list of effects, and parameter mapping/formatting */
 #include <stdio.h>
 #include <string.h>
 #include <math.h>

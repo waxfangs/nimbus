@@ -1,4 +1,4 @@
-/* Tacklebox - renders screens to PPM files so the layout can be checked on a PC.
+/* RACK - renders screens to PPM files so the layout can be checked on a PC.
  * make shots  (writes PPM images into the shots folder) */
 #include <stdio.h>
 #include <stdlib.h>
@@ -32,8 +32,8 @@ static void save(const char *name, const uint32_t *fb)
 int main(void)
 {
     engine_init(48000);
-    remove("/tmp/tacklebox-shot-patches.txt");
-    patch_init("/tmp/tacklebox-shot-patches.txt");
+    remove("/tmp/rack-shot-patches.txt");
+    patch_init("/tmp/rack-shot-patches.txt");
     engine_load(patch_get(0)->slot);
     screen_init();
     uint32_t *fb = malloc(SCR_W * SCR_H * 4);

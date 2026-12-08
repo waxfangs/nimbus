@@ -1,4 +1,4 @@
-/* Tacklebox - reverbs: HALL, SHIMMER, PLATE, BLOOM, SPRING, INFINITE, CATHEDRAL, CLOUD, GHOST.
+/* RACK - reverbs: HALL, SHIMMER, PLATE, BLOOM, SPRING, INFINITE, CATHEDRAL, CLOUD, GHOST.
  * The big ones share one 8-line feedback delay network with input diffusion,
  * slowly modulated lines (so long tails never ring metallic) and damping. */
 #include <stdlib.h>

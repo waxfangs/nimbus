@@ -1,4 +1,4 @@
-/* Tacklebox - DSP helpers that need memory or platform code */
+/* RACK - DSP helpers that need memory or platform code */
 #include <stdlib.h>
 #include "dsp.h"
 #if defined(__SSE__)

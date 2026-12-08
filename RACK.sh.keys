@@ -3,7 +3,7 @@
         {
             "trigger": ["hotkey", "start"],
             "type": "exec",
-            "target": "killall tacklebox"
+            "target": "killall rack"
         }
     ]
 }

@@ -1,6 +1,6 @@
-/* Tacklebox - what's on the screen */
-#ifndef TACKLEBOX_SCREEN_H
-#define TACKLEBOX_SCREEN_H
+/* RACK - what's on the screen */
+#ifndef RACK_SCREEN_H
+#define RACK_SCREEN_H
 #include <stdint.h>
 #include "engine.h"
 #include "audio.h"

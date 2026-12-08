@@ -1,4 +1,4 @@
-/* Tacklebox - log file */
+/* RACK - log file */
 #include <stdio.h>
 #include <stdarg.h>
 #include <unistd.h>

@@ -1,4 +1,4 @@
-/* Tacklebox - LINE OUT mixer settings, done with the system's amixer tool */
+/* RACK - LINE OUT mixer settings, done with the system's amixer tool */
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>

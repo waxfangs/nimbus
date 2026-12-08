@@ -1,4 +1,4 @@
-/* Tacklebox - Surprise me: a random but musical chain.
+/* RACK - Surprise me: a random but musical chain.
  * Effects are picked by role and placed in a sensible order (shape the sound,
  * then movement, then a delay, then a reverb last). Settings start from each
  * effect's own musical defaults and wander from there, never to extremes.

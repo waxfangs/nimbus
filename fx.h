@@ -1,12 +1,12 @@
-/* Tacklebox - how an effect describes itself.
+/* RACK - how an effect describes itself.
  *
  * Adding a new effect:
  *   1. write create/destroy/process (and optionally reset/action/bypass/active)
  *   2. fill in an FxDef with its parameters
  *   3. list it in fx_registry.c
  * The chain, screen, patches and tap tempo all work from the FxDef alone. */
-#ifndef TACKLEBOX_FX_H
-#define TACKLEBOX_FX_H
+#ifndef RACK_FX_H
+#define RACK_FX_H
 
 #define FX_MAXP 6
 

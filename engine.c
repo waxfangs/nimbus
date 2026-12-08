@@ -1,4 +1,4 @@
-/* Tacklebox - the effect chain */
+/* RACK - the effect chain */
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>

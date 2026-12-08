@@ -1,6 +1,6 @@
-/* Tacklebox - Surprise me: a random but musical chain, levelled like the presets */
-#ifndef TACKLEBOX_SURPRISE_H
-#define TACKLEBOX_SURPRISE_H
+/* RACK - Surprise me: a random but musical chain, levelled like the presets */
+#ifndef RACK_SURPRISE_H
+#define RACK_SURPRISE_H
 #include <stdio.h>
 #include "engine.h"
 

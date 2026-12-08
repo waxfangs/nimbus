@@ -1,4 +1,4 @@
-/* Tacklebox - modulation: CHORUS, TIDE, PHASER, TREMOLO, FLANGER, VIBRATO, ROTARY, ORBIT, ENSEMBLE, FREQ SHIFT, THROB */
+/* RACK - modulation: CHORUS, TIDE, PHASER, TREMOLO, FLANGER, VIBRATO, ROTARY, ORBIT, ENSEMBLE, FREQ SHIFT, THROB */
 #include <stdlib.h>
 #include "fx.h"
 #include "dsp.h"

@@ -1,12 +1,12 @@
-TACKLEBOX
+RACK
 
-A pocket effects box for the TrimUI Brick. Your synth goes in through a
+A pocket effects rack for the TrimUI Brick. Your synth goes in through a
 USB-C audio adapter, through a chain of up to six effects made for ambient,
 drone and meditative music, and out to headphones or a speaker.
 
 CONNECTING
 Plug the USB-C audio adapter into the Brick. Synth out -> the adapter's
-input (pink). Headphones or speaker -> the adapter's output. Launch Tacklebox.
+input (pink). Headphones or speaker -> the adapter's output. Launch RACK.
 The adapter can also be plugged in after launch. Start with the synth's
 volume low-ish and use L2 / R2 (input trim) so the IN meter stays out of
 the amber.
@@ -17,32 +17,36 @@ slot 1, 2 ... 6 to OUT, so the order matters: a reverb after a delay sounds
 different from a delay after a reverb. Effects you switch off ring out
 naturally instead of cutting dead.
 
-THE LAKE
-The screen is a lake. Your sound comes off the rod (IN), runs down the line
-through six hooks (the slots) and ends at the fish (OUT); little lights
-travel along the line when sound is passing. Each kind of effect is its own
-lure: bobbers are reverbs, spoons are delays, flies are modulation, minnow
-plugs are filters, soft worms are textures, poppers are dynamics and the
-glowing angler lights are the strange ones. A lure that's on glows and
-ripples the water; one that's off hangs dull. The open tackle box below
-holds the chosen lure's settings, the tackle tray is where you pick a new
-one, and your patches are kept in the catch log.
-The sky drifts slowly from dawn through day, golden hour and dusk to a
-starry night with fireflies, and round again, about twenty minutes a turn.
+THE RACK
+The screen is a small modular synth case. Your sound comes in through the
+IN module on the left, runs down patch cables through the six effect
+modules and leaves through the OUT module on the right. IN and OUT each
+have a column of meter lights. Every kind of effect has its own faceplate:
+black with blue knobs for reverbs, brushed metal for delays, purple for
+modulation, metal with orange knobs for filters, cream for textures, black
+and yellow for dynamics, dark green for the strange ones. On each module
+the big knob and the two small ones are its first three settings, the
+switch and red light show whether it's on, and the three small lights show
+how much sound is going through it. Effects with an X action (freeze, hold,
+tap) have a button on the jack panel that lights up.
+Adjusting an effect pulls its module out of the case, with a little screen
+showing the setting you're turning. New modules come from the catalogue,
+and your patches are kept on the MEMORY module.
 
-COMING FROM NIMBUS
-Tacklebox is the new name for Nimbus. On its first launch it copies your
-patches and settings across from the old nimbus folder, so everything is
-where you left it. Once it's working you can delete Nimbus.sh,
-Nimbus.sh.keys and the nimbus folder from roms/ports.
+COMING FROM TACKLEBOX OR NIMBUS
+RACK is the new name for Tacklebox (and Nimbus before it). On its first
+launch it copies your patches and settings across from the old tacklebox
+(or nimbus) folder, so everything is where you left it. Once it's working
+you can delete Tacklebox.sh, Tacklebox.sh.keys and the tacklebox folder
+(and any Nimbus ones) from roms/ports.
 
 CONTROLS
 Pick an effect in the chain, then decide what to do with it.
 
 In the chain
 Left / Right        choose a slot
-A                   lure menu: SETTINGS, CHANGE LURE, MOVE, ON/OFF, REMOVE
-                    (on an empty slot, A goes straight to the effect list)
+A                   menu: SETTINGS, CHANGE MODULE, MOVE, ON/OFF, REMOVE
+                    (on an empty slot, A goes straight to the catalogue)
 B                   effect on / off (tails ring out)
 Down                adjust its settings
 X                   tap tempo, or the effect's action
@@ -59,18 +63,24 @@ Left / Right        carry it along the chain
 A                   drop it here
 B                   put it back where it was
 
+Choosing a module (the catalogue)
+Left / Right        walk along the modules
+Up / Down, L1 / R1  change the kind (reverb, delay ...)
+A                   patch it in
+B                   close
+
 Removing asks you to press A a second time, so nothing goes by accident.
 
 Anywhere
 L2 / R2             input trim
 Start               mute / unmute
 Select + L1 / R1    previous / next patch
-Select + X          patch list: A load, Y save here (and name it),
+Select + X          MEMORY (patches): A load, Y save here (and name it),
                     X surprise me, Select + Y rename, B back
 Select + A          save over the current patch (press twice)
 Select + L2 / R2    output level
 Select + B          input: auto / stereo / left / right / mono
-Select + Y          output: ADAPTER (the cable) / BRICK (its speaker)
+Select + Y          output: ADAPTER / LINE OUT / BRICK
 Select + Up / Down  screen brightness (also the Menu button)
 Select (hold)       show the controls, and what's connected
 Select + Start      quit
@@ -161,10 +171,10 @@ effects in a sensible order, levelled like the presets. Press X again for
 another; Y saves one you like. Until saved it shows as NEW at the top.
 
 If you had saved your own patches into slots 1-30 in an earlier version,
-they were moved up to 31 and beyond (Tacklebox tells you where when it starts)
+they were moved up to 31 and beyond (RACK tells you where when it starts)
 and the presets took their place. Nothing of yours is deleted.
 
-Patches live in patches.txt (plain text, safe to back up). Tacklebox also
+Patches live in patches.txt (plain text, safe to back up). RACK also
 remembers exactly where you left off in state.txt.
 
 SETTINGS
@@ -173,13 +183,13 @@ The battery level shows at the top right (+ while charging, amber when low).
 
 OUTPUT
 Select + Y steps through ADAPTER (headphones or a speaker), LINE OUT (the
-same jack, for an iPad or recorder) and BRICK (its own speaker). Tacklebox
+same jack, for an iPad or recorder) and BRICK (its own speaker). RACK
 remembers the choice. If the adapter is unplugged it falls back to the
 speaker, and goes back to the adapter when it returns.
 
 INTO AN IPAD OR A RECORDER
 Choose LINE OUT. It turns the adapter's own volume all the way up, so the
-level is the same every time, and Tacklebox's output LEVEL (Select + L2/R2)
+level is the same every time, and RACK's output LEVEL (Select + L2/R2)
 becomes the only level control. The volume you had is put back when you
 switch to ADAPTER or BRICK. Don't use LINE OUT into headphones: it's loud.
 
@@ -187,7 +197,7 @@ Setting the level: play the loudest part of your patch and watch PEAK at the
 top (it shows how close the output is to the top, in dB; 0 is the most).
 Somewhere around -12 to -6 is good. If it turns amber, bring LEVEL down a
 little. Then set the input gain on the iPad or recorder so it peaks a little
-below its own maximum. Tacklebox has a soft limiter, so it never clips, but
+below its own maximum. RACK has a soft limiter, so it never clips, but
 leaving a little room sounds best.
 
 Cables: the adapter's headphone jack carries a stereo line signal. A
@@ -200,4 +210,4 @@ Hum: if you hear a hum or buzz, it's usually from both devices being on
 chargers. Run the Brick on battery, or put a ground-loop isolator (a small,
 cheap plug-in) between the two.
 
-If something's wrong, send tacklebox-log.txt from this folder.
+If something's wrong, send rack-log.txt from this folder.

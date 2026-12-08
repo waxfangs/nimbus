@@ -1,4 +1,4 @@
-/* Tacklebox - software drawing */
+/* RACK - software drawing */
 #include <math.h>
 #include <string.h>
 #include "draw.h"

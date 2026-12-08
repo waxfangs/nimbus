@@ -1,9 +1,8 @@
-/* Tacklebox - what's on the screen.
- * A lake through the day: your sound runs down a fishing line from the rod
- * (IN) through six lures (the effects) to a fish (OUT). The settings card is
- * the open tackle box; choosing an effect opens the tackle tray; patches live
- * in the catch log. The sky drifts from dawn through day, golden hour and
- * dusk to a starry night and back, about twenty minutes a turn. */
+/* RACK - what's on the screen.
+ * A small modular case: your sound comes in through the IN module, runs down
+ * patch cables through six effect modules and leaves through OUT. Adjusting an
+ * effect pulls its module out of the case; new modules come from the catalogue;
+ * patches live on the MEMORY module. */
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -11,427 +10,340 @@
 #include "screen.h"
 #include "patch.h"
 
-/* ---------- palette ---------- */
+#define PI_ 3.14159265f
 
-static const Col HUES[CAT_COUNT + 1] = {
-    { 120, 176, 255 },   /* reverb: moonlight blue */
-    { 92, 222, 204 },    /* delay: sea glass */
-    { 196, 148, 255 },   /* modulation: violet */
-    { 255, 196, 104 },   /* filter: amber */
-    { 255, 140, 170 },   /* texture: rose */
-    { 236, 226, 150 },   /* dynamics: pale gold */
-    { 170, 246, 136 },   /* strange: phosphor green */
-    { 150, 150, 170 },
+/* ---------- the case ---------- */
+
+#define CASE_TOP 34          /* top rail */
+#define MOD_Y 46             /* modules hang between the rails */
+#define MOD_H 272
+#define RAIL_B (MOD_Y + MOD_H)
+#define IN_W 36
+#define SLOT_W 68
+#define X0 15
+
+typedef struct { Col face, ink, cap, accent; int brushed; } Style;
+static const Style RS[CAT_COUNT + 1] = {
+    { { 26, 27, 31 }, { 232, 232, 236 }, { 170, 190, 220 }, { 90, 150, 255 }, 0 },    /* reverb: black, blue caps */
+    { { 196, 198, 202 }, { 24, 24, 28 }, { 30, 30, 34 }, { 30, 170, 160 }, 1 },       /* delay: brushed aluminium */
+    { { 62, 44, 84 }, { 236, 226, 246 }, { 230, 226, 236 }, { 200, 140, 255 }, 0 },   /* modulation: deep purple */
+    { { 188, 190, 194 }, { 24, 24, 28 }, { 236, 126, 40 }, { 236, 126, 40 }, 1 },     /* filter: aluminium, orange caps */
+    { { 228, 218, 194 }, { 60, 40, 40 }, { 200, 90, 110 }, { 200, 90, 110 }, 0 },     /* texture: cream */
+    { { 22, 22, 24 }, { 240, 226, 120 }, { 60, 60, 64 }, { 240, 210, 80 }, 0 },       /* dynamics: black, yellow */
+    { { 28, 46, 34 }, { 170, 240, 160 }, { 30, 30, 32 }, { 130, 255, 130 }, 0 },      /* strange: dark green */
+    { { 40, 41, 46 }, { 220, 220, 226 }, { 200, 200, 206 }, { 255, 90, 60 }, 0 },     /* utility: IN, OUT, MEMORY */
 };
+#define UTIL CAT_COUNT
+
+static const Col ORANGE = { 255, 170, 70 }, WARM = { 255, 200, 110 }, SILK = { 232, 232, 236 }, GREY = { 140, 140, 146 },
+                 RED = { 255, 70, 50 }, AMBER = { 255, 190, 60 }, GREEN = { 90, 230, 120 }, OLED = { 150, 210, 255 },
+                 OLED_BG = { 4, 6, 10 }, BLANK = { 50, 51, 56 };
+static const Col CABLE[8] = { { 240, 200, 60 }, { 230, 80, 70 }, { 70, 160, 240 }, { 120, 220, 110 },
+                              { 240, 140, 40 }, { 200, 110, 230 }, { 230, 230, 230 }, { 60, 200, 200 } };
 static const char *TAB_NAMES[CAT_COUNT] = { "REVERB", "DELAY", "MOD", "FILTER", "TEXTURE", "DYNAMICS", "STRANGE" };
 
-static const Col CREAM = { 240, 228, 196 }, INKC = { 46, 36, 26 }, BOX = { 34, 62, 52 }, BOX_D = { 22, 42, 34 },
-                 BOX_L = { 60, 96, 80 }, LID = { 226, 118, 46 }, MOSS = { 170, 200, 180 }, RED = { 200, 70, 50 },
-                 WHITE = { 244, 242, 236 }, PAPER = { 236, 226, 198 }, AMBER = { 255, 186, 92 }, RUST = { 150, 74, 34 };
-
-Col screen_hue(int c) { return HUES[c >= 0 && c <= CAT_COUNT ? c : CAT_COUNT]; }
+Col screen_hue(int c) { return RS[c >= 0 && c <= CAT_COUNT ? c : UTIL].accent; }
 
 /* displayed meter levels (with falloff) */
-static float show_in, show_out, show_slot[NSLOTS], hold_in, hold_out;
-static float clip_in_t, clip_out_t;
+static float show_in, show_out, show_slot[NSLOTS], hold_in, hold_out, clip_in_t, clip_out_t;
+static uint32_t *bg;      /* the empty case, drawn once */
+static uint32_t *under;   /* the dimmed case behind a module that's come forward */
 
-static float hash(int x, int y)
+static float hsh(int x, int y)
 {
     unsigned h = (unsigned)x * 374761393u + (unsigned)y * 668265263u;
     h = (h ^ (h >> 13)) * 1274126177u;
     return (float)((h ^ (h >> 16)) & 0xFFFF) / 65535.f;
 }
-
-/* ---------- the day cycle ---------- */
-
-#define CYCLE_SECONDS 1200.0
-#define HORIZON 150
-
-typedef struct { Col sky_top, sky_low, water_top, water_low, light; float stars, mist, sun_y, moon; } Sky;
-static const Sky KEYS[6] = {
-    /* dawn */   { { 58, 62, 112 }, { 236, 164, 140 }, { 70, 84, 118 }, { 18, 28, 48 }, { 255, 214, 180 }, 0.15f, 1.0f, 0.82f, 0.0f },
-    /* day */    { { 84, 146, 212 }, { 184, 218, 236 }, { 46, 116, 146 }, { 12, 48, 66 }, { 255, 250, 236 }, 0.0f, 0.15f, 0.2f, 0.0f },
-    /* golden */ { { 78, 92, 156 }, { 250, 182, 104 }, { 96, 92, 108 }, { 28, 30, 48 }, { 255, 200, 120 }, 0.0f, 0.25f, 0.72f, 0.0f },
-    /* dusk */   { { 38, 30, 80 }, { 206, 104, 112 }, { 56, 44, 84 }, { 14, 12, 30 }, { 230, 150, 160 }, 0.4f, 0.4f, 1.1f, 0.3f },
-    /* night */  { { 8, 10, 28 }, { 26, 32, 62 }, { 10, 32, 44 }, { 4, 12, 20 }, { 200, 214, 255 }, 1.0f, 0.1f, 1.3f, 1.0f },
-    /* dawn */   { { 58, 62, 112 }, { 236, 164, 140 }, { 70, 84, 118 }, { 18, 28, 48 }, { 255, 214, 180 }, 0.15f, 1.0f, 0.82f, 0.0f },
-};
-static const float KEY_AT[6] = { 0.0f, 0.15f, 0.48f, 0.62f, 0.74f, 1.0f };
-
-static Sky sky_at(float ph)
+static const char *cut(const char *s, int n)   /* the first n letters, for small labels */
 {
-    int k = 0;
-    while (k < 4 && ph > KEY_AT[k + 1]) k++;
-    float t = (ph - KEY_AT[k]) / (KEY_AT[k + 1] - KEY_AT[k]);
-    if (k == 1) t = ph < 0.40f ? 0.f : (ph - 0.40f) / (KEY_AT[2] - 0.40f);   /* the day lingers */
-    if (k == 4) t = ph < 0.95f ? 0.f : (ph - 0.95f) / 0.05f;                 /* and so does the night */
-    t = t * t * (3 - 2 * t);
-    const Sky *a = &KEYS[k], *b = &KEYS[k + 1];
-    Sky s;
-    s.sky_top = col_mix(a->sky_top, b->sky_top, t);
-    s.sky_low = col_mix(a->sky_low, b->sky_low, t);
-    s.water_top = col_mix(a->water_top, b->water_top, t);
-    s.water_low = col_mix(a->water_low, b->water_low, t);
-    s.light = col_mix(a->light, b->light, t);
-    s.stars = a->stars + (b->stars - a->stars) * t;
-    s.mist = a->mist + (b->mist - a->mist) * t;
-    s.sun_y = a->sun_y + (b->sun_y - a->sun_y) * t;
-    s.moon = a->moon + (b->moon - a->moon) * t;
-    return s;
+    static char buf[4][24];
+    static int k;
+    k = (k + 1) & 3;
+    snprintf(buf[k], sizeof(buf[k]), "%.*s", n < 23 ? n : 23, s ? s : "");
+    return buf[k];
 }
 
-/* The still parts of the lake (sky, stars, sun or moon, far shore) change so
- * slowly that they're drawn into a buffer about once a second and copied each
- * frame; only the moving parts are drawn every frame. */
-static uint32_t *lake;
-static float lake_ph = -1.f;
-
-static void draw_still_lake(float ph)
+static void draw_case(void)
 {
-    Sky s = sky_at(ph);
-    for (int y = 0; y < SCR_H; y++) {
-        Col c = y < HORIZON ? col_mix(s.sky_top, s.sky_low, powf((float)y / HORIZON, 1.6f))
-                            : col_mix(s.water_top, s.water_low, fminf(1.f, (float)(y - HORIZON) / 140.f));
-        uint32_t px = 0xFF000000u | ((uint32_t)c.r << 16) | ((uint32_t)c.g << 8) | (uint32_t)c.b;
-        uint32_t *row = dr_pixels() + y * SCR_W;
-        for (int x = 0; x < SCR_W; x++) row[x] = px;
+    dr_blend(0, 0, SCR_W, SCR_H, col(12, 12, 14), 1.f);
+    for (int side = 0; side < 2; side++) {   /* walnut cheeks */
+        int x0 = side ? SCR_W - 14 : 0;
+        for (int x = 0; x < 14; x++)
+            for (int y = CASE_TOP; y < RAIL_B + 12; y++) {
+                float g = 0.85f + 0.15f * sinf((float)y * 0.09f + 3.f * sinf((float)(x + side * 7) * 0.6f)) + 0.05f * hsh(x + side * 30, y / 3);
+                dr_px(x0 + x, y, col(96 * g, 58 * g, 34 * g), 1.f);
+            }
+        dr_vline(side ? x0 : x0 + 13, CASE_TOP, RAIL_B + 11, col(0, 0, 0), 0.5f);
     }
-    if (s.stars > 0.01f)
-        for (int i = 0; i < 90; i++)
-            dr_px((int)(hash(i, 1) * SCR_W), (int)(hash(i, 2) * (HORIZON - 30)), WHITE, s.stars * (0.25f + 0.55f * hash(i, 4)));
-    if (s.sun_y < 1.05f) {   /* the sun crosses from left (dawn) to right (dusk) */
-        float sx = 128 + ph / 0.62f * 300, sy = 20 + s.sun_y * 120;
-        Col sc = col_mix(col(255, 246, 220), col(255, 160, 90), fminf(1.f, s.sun_y));
-        dr_glow(sx, sy, 46, sc, 0.25f);
-        dr_disc(sx, sy, 12, sc, 1.f);
-        for (int k = 0; k < 12; k++) {
-            float w = 26.f - (float)k * 2.f;
-            dr_blend((int)(sx - w / 2) + (k % 2 ? 3 : -3), HORIZON + 4 + k * 3, (int)w, 1, sc, 0.35f - (float)k * 0.025f);
-        }
-    }
-    if (s.moon > 0.01f) {
-        float mx = 440, my = 46;
-        dr_glow(mx, my, 30, col(220, 230, 255), 0.18f * s.moon);
-        dr_disc(mx, my, 11, col(232, 236, 250), s.moon);
-        dr_disc(mx - 4, my - 3, 3, col(205, 210, 230), 0.6f * s.moon);
-        for (int k = 0; k < 9; k++) {
-            float w = 16.f - (float)k * 1.4f;
-            dr_blend((int)(mx - w / 2) + (k % 2 ? 2 : -2), HORIZON + 6 + k * 3, (int)w, 1, col(230, 236, 255), (0.35f - (float)k * 0.03f) * s.moon);
-        }
-    }
-    Col shore = col_mix(s.sky_low, s.water_low, 0.65f);   /* a low treeline on the far shore */
-    for (int x = 0; x < SCR_W; x++) {
-        float h = 6.f + 5.f * hash(x / 7, 9) + 3.f * sinf((float)x * 0.05f);
-        dr_blend(x, HORIZON - (int)h, 1, (int)h, shore, 1.f);
-    }
-    dr_hline(0, SCR_W - 1, HORIZON, col_mix(s.light, s.water_top, 0.5f), 0.5f);
-}
-
-static void draw_lake(uint32_t *fb, float ph, double t)
-{
-    if (lake && fabsf(ph - lake_ph) > 0.0008f) {   /* about once a second */
-        dr_target(lake);
-        draw_still_lake(ph);
-        lake_ph = ph;
-    }
-    dr_target(fb);
-    if (lake) memcpy(fb, lake, sizeof(uint32_t) * SCR_W * SCR_H);
-    else draw_still_lake(ph);
-
-    Sky s = sky_at(ph);
-    float tt = (float)t;
-    float cl = 1.f - s.stars;   /* clouds by day */
-    if (cl > 0.05f)
-        for (int c = 0; c < 4; c++) {
-            float cx = fmodf(60.f + (float)c * 150.f + tt * (2.f + (float)c), SCR_W + 120.f) - 60.f, cy = 40.f + (float)(c % 2) * 30.f;
-            for (int k = 0; k < 5; k++) dr_ellipse(cx + (float)k * 12.f - 24.f, cy - (float)(k % 2) * 5.f, 16, 7, col_mix(s.light, WHITE, 0.5f), 0.22f * cl);
-        }
-    for (int k = 0; k < 16; k++) {   /* ripples on the open water */
-        int y = HORIZON + 4 + k * 3 + k * k / 3;
-        float off = fmodf(tt * (6.f + (float)k) + (float)k * 37.f, 70.f);
-        for (float x = off - 70.f; x < SCR_W; x += 70.f) dr_blend((int)x, y, 18 + k, 1, s.light, 0.06f + 0.02f * (k < 4));
-    }
-    if (s.mist > 0.05f)   /* dawn mist */
-        for (int b = 0; b < 4; b++) {
-            float y = HORIZON - 8.f + (float)b * 9.f, off = fmodf(tt * (3.f + (float)b), 200.f);
-            for (float x = off - 200.f; x < SCR_W; x += 200.f) dr_ellipse(x + 100.f, y, 120, 5, WHITE, 0.10f * s.mist);
-        }
-}
-
-static void draw_reeds_and_fireflies(float ph, double t)
-{
-    Sky s = sky_at(ph);
-    float tt = (float)t;
-    Col c = col_mix(s.water_low, col(0, 0, 0), 0.35f);
-    for (int i = 0; i < 9; i++) {
-        float x = i < 5 ? 2.f + (float)i * 5.f : 494.f + (float)(i - 5) * 5.f, sway = sinf(tt * 0.8f + (float)i) * 1.5f;
-        float top = 118.f + (float)(i * 37 % 20);
-        dr_line(x, 184, x + sway, top, c, 1.f, 1.6f);
-        if (i % 2 == 0) dr_ellipse(x + sway, top + 6, 2.2f, 6, col_mix(c, col(90, 60, 40), 0.5f), 1.f);
-    }
-    if (s.stars > 0.5f) {   /* fireflies at night */
-        float a = (s.stars - 0.5f) * 2.f;
-        for (int i = 0; i < 9; i++) {
-            float x = 20.f + hash(i, 7) * 470.f + sinf(tt * 0.7f + (float)i) * 14.f, y = 96.f + hash(i, 8) * 40.f + cosf(tt * 0.9f + (float)i * 2.f) * 8.f;
-            float blink = fmaxf(0.f, sinf(tt * 1.3f + (float)i * 1.7f));
-            dr_glow(x, y, 7, col(220, 255, 140), 0.5f * blink * a);
-            dr_disc(x, y, 1.0f, col(240, 255, 180), blink * a);
-        }
+    for (int r = 0; r < 2; r++) {   /* rails */
+        int y = r ? RAIL_B : CASE_TOP;
+        dr_blend(14, y, SCR_W - 28, 12, col(160, 162, 168), 1.f);
+        dr_blend(14, y, SCR_W - 28, 2, col(214, 216, 222), 1.f);
+        dr_blend(14, y + 10, SCR_W - 28, 2, col(96, 98, 104), 1.f);
+        dr_blend(14, y + 5, SCR_W - 28, 2, col(70, 72, 78), 1.f);
     }
 }
 
-/* ---------- lures: one style per kind of effect ---------- */
+/* ---------- panel parts ---------- */
 
-static void hook(float x, float y, float a)
+static void screw(float x, float y)
 {
-    for (int k = 0; k < 120; k++) { float th = (float)k * 0.0314f; dr_px((int)(x + 3 - 3 * cosf(th)), (int)(y + 3 * sinf(th)), col(200, 200, 210), a); }
+    dr_disc(x, y, 3.2f, col(150, 150, 156), 1.f);
+    dr_disc(x - 0.6f, y - 0.6f, 2.2f, col(190, 190, 196), 1.f);
+    dr_line(x - 2, y + 1.5f, x + 2, y - 1.5f, col(70, 70, 76), 1.f, 1.f);
 }
-static Col shade(Col c, int on, float k) { return col_scale(c, on ? k : k * 0.42f); }
-
-static void lure_bobber(float cx, float cy, Col h, int on)
+static void jack(float x, float y)
 {
-    dr_line(cx, cy - 13, cx, cy - 24, col(220, 220, 210), on ? 0.9f : 0.5f, 2);
-    dr_disc(cx, cy - 25, 2, h, on ? 1.f : 0.5f);
-    for (int y = (int)(cy - 12); y <= (int)(cy + 12); y++)
-        for (int x = (int)(cx - 12); x <= (int)(cx + 12); x++) {
-            float dx = (float)x + .5f - cx, dy = (float)y + .5f - cy, d = sqrtf(dx * dx + dy * dy);
-            if (d > 12) continue;
-            Col c = dy < -1 ? h : dy < 1.5f ? col(30, 30, 40) : col(236, 230, 214);
-            dr_px(x, y, shade(c, on, 1.f - 0.35f * (dx + dy) / 24.f), fminf(1.f, 12 - d + 0.5f));
-        }
-    dr_disc(cx - 4, cy - 6, 2.2f, WHITE, on ? 0.7f : 0.3f);
-}
-static void lure_spoon(float cx, float cy, Col h, int on, float t)
-{
-    float sw = on ? sinf(t * 3 + cx) * 2 : 0;
-    dr_line(cx, cy - 24, cx + sw * 0.3f, cy - 13, col(220, 220, 210), 0.7f, 1);
-    for (int y = -12; y <= 12; y++)
-        for (int x = -8; x <= 8; x++) {
-            float k = (float)(y + 12) / 24.f, half = 8.f * sinf(3.14159f * fminf(1.f, k * 1.15f));
-            if (fabsf((float)x) > half) continue;
-            Col c = abs(x) < 2 ? col(230, 232, 240) : h;
-            dr_px((int)(cx + (float)x + sw * k), (int)(cy + (float)y), shade(c, on, 1.f - 0.3f * (float)(x + 8) / 16.f), 1.f);
-        }
-    hook(cx - 3 + sw, cy + 13, on ? 0.9f : 0.4f);
-}
-static void lure_fly(float cx, float cy, Col h, int on, float t)
-{
-    dr_line(cx, cy - 24, cx, cy - 10, col(220, 220, 210), 0.7f, 1);
-    for (int k = 0; k < 14; k++) {
-        float a = -2.6f + (float)k * 0.4f + (on ? sinf(t * 2 + (float)k) * 0.08f : 0);
-        dr_line(cx, cy - 4, cx + cosf(a) * 13, cy - 4 + sinf(a) * 10, shade(h, on, 1.f), 0.8f, 1.4f);
+    for (int k = 0; k < 6; k++) {
+        float a0 = (float)k * PI_ / 3.f, a1 = a0 + PI_ / 3.f;
+        dr_tri(x, y, x + cosf(a0) * 5.2f, y + sinf(a0) * 5.2f, x + cosf(a1) * 5.2f, y + sinf(a1) * 5.2f, col(178, 180, 186), 1.f);
     }
-    dr_ellipse(cx, cy, 4, 8, col(50, 40, 40), 1.f);
-    for (int k = 0; k < 3; k++) dr_hline((int)cx - 3, (int)cx + 3, (int)cy - 4 + k * 3, shade(h, on, 0.9f), 1.f);
-    hook(cx - 3, cy + 7, on ? 0.9f : 0.4f);
+    dr_disc(x - 0.5f, y - 0.5f, 3.4f, col(210, 212, 218), 1.f);
+    dr_disc(x, y, 2.3f, col(8, 8, 10), 1.f);
 }
-static void lure_plug(float cx, float cy, Col h, int on, float t)
+static void knob(float cx, float cy, float r, float v, Col cap, Col ink, int sel, int skirt)
 {
-    float wig = on ? sinf(t * 4 + cx) * 1.5f : 0;
-    dr_line(cx - 24, cy - 14, cx - 15, cy - 2, col(220, 220, 210), 0.7f, 1);
-    dr_ellipse(cx, cy + wig * 0.3f, 15, 6, shade(h, on, 1.f), 1.f);
-    dr_ellipse(cx, cy - 2 + wig * 0.3f, 13, 3, shade(h, on, 0.6f), 1.f);
-    dr_tri(cx + 13, cy, cx + 22, cy - 5 + wig, cx + 22, cy + 5 + wig, shade(h, on, 0.8f), 1.f);
-    dr_tri(cx - 14, cy + 2, cx - 20, cy + 6, cx - 13, cy + 5, col(220, 220, 230), on ? 0.9f : 0.4f);
-    dr_disc(cx - 9, cy - 1, 1.8f, WHITE, 1.f);
-    dr_disc(cx - 9, cy - 1, 0.8f, col(0, 0, 0), 1.f);
-    hook(cx - 4, cy + 6, on ? 0.8f : 0.4f);
-    hook(cx + 6, cy + 6, on ? 0.8f : 0.4f);
-}
-static void lure_worm(float cx, float cy, Col h, int on, float t)
-{
-    dr_line(cx, cy - 24, cx, cy - 12, col(220, 220, 210), 0.7f, 1);
+    if (sel) dr_glow(cx, cy, r * 2.3f, WARM, 0.45f);
+    for (int k = 0; k < 11; k++) {
+        float a = (-225.f + 270.f * (float)k / 10.f) * PI_ / 180.f, l = k % 5 == 0 ? 4.f : 2.5f;
+        dr_line(cx + cosf(a) * (r + 2.5f), cy - sinf(a) * (r + 2.5f), cx + cosf(a) * (r + 2.5f + l), cy - sinf(a) * (r + 2.5f + l), ink, 0.7f, 1);
+    }
+    dr_disc(cx + 1, cy + 2, r, col(0, 0, 0), 0.45f);
+    if (skirt) { dr_disc(cx, cy, r, col(20, 20, 22), 1.f); dr_disc(cx, cy, r * 0.72f, cap, 1.f); }
+    else dr_disc(cx, cy, r, cap, 1.f);
     for (int k = 0; k < 16; k++) {
-        float u = (float)k / 15.f, x = cx - 2 + sinf(u * 6.f + (on ? t * 3 : 0)) * 6 * u, y = cy - 10 + u * 26;
-        dr_disc(x, y, 3.2f - u * 1.2f, shade(h, on, 1.f - 0.25f * (k % 3 == 0)), 1.f);
+        float a = (float)k * PI_ / 8.f;
+        dr_px((int)(cx + cosf(a) * r * 0.62f), (int)(cy + sinf(a) * r * 0.62f), col(0, 0, 0), 0.25f);
     }
-    dr_disc(cx - 2, cy - 10, 3.4f, shade(h, on, 1.1f), 1.f);
-    hook(cx - 1, cy - 8, on ? 0.9f : 0.4f);
+    dr_disc(cx - r * 0.25f, cy - r * 0.3f, r * 0.32f, col(255, 255, 255), 0.13f);
+    float a = (225.f - 270.f * v) * PI_ / 180.f;
+    Col ln = cap.r + cap.g + cap.b > 380 ? col(20, 20, 22) : col(250, 250, 250);
+    dr_line(cx + cosf(a) * r * 0.15f, cy - sinf(a) * r * 0.15f, cx + cosf(a) * r * 0.92f, cy - sinf(a) * r * 0.92f, ln, 1.f, r > 12 ? 2.2f : 1.4f);
 }
-static void lure_popper(float cx, float cy, Col h, int on)
+static void led(float x, float y, Col c, float on)
 {
-    dr_line(cx - 22, cy - 16, cx - 12, cy - 2, col(220, 220, 210), 0.7f, 1);
-    for (int y = -7; y <= 7; y++)
-        for (int x = -12; x <= 12; x++) {
-            float half = 7.f - (float)(x + 12) * 0.2f;
-            if (fabsf((float)y) > half) continue;
-            dr_px((int)cx + x, (int)cy + y, shade(y < -2 ? col_scale(h, 0.7f) : h, on, 1.f), 1.f);
-        }
-    dr_ellipse(cx - 12, cy, 2.5f, 6, col(30, 30, 36), 1.f);
-    for (int k = 0; k < 5; k++) dr_line(cx + 12, cy, cx + 21, cy - 5 + (float)k * 2.5f, shade(col(240, 240, 240), on, 1.f), 0.8f, 1);
-    dr_disc(cx - 7, cy - 2, 1.6f, WHITE, 1.f);
-    dr_disc(cx - 7, cy - 2, 0.7f, col(0, 0, 0), 1.f);
-    hook(cx - 2, cy + 6, on ? 0.8f : 0.4f);
+    if (on > 0.05f) dr_glow(x, y, 8, c, 0.7f * on);
+    dr_disc(x, y, 2.4f, col_mix(col_scale(c, 0.22f), c, on), 1.f);
+    dr_disc(x - 0.6f, y - 0.7f, 0.8f, col(255, 255, 255), 0.5f * on + 0.1f);
 }
-static void lure_angler(float cx, float cy, Col h, int on, float t)
+static void toggle(float x, float y, int up)
 {
-    float p = 0.7f + 0.3f * sinf(t * 2.2f + cx);
-    dr_line(cx, cy - 24, cx, cy - 14, col(220, 220, 210), 0.7f, 1);
-    for (int k = 0; k < 20; k++) { float u = (float)k / 19.f; dr_disc(cx - 8 + u * 8 + sinf(u * 3) * 4, cy - 14 + u * 10, 1.2f, col(80, 70, 90), 1.f); }
-    if (on) dr_glow(cx, cy + 2, 20 * p, h, 0.55f);
-    dr_disc(cx, cy + 2, 5.5f, shade(col_mix(h, WHITE, 0.5f), on, 1.f), 1.f);
-    dr_disc(cx - 1.5f, cy + 0.5f, 1.8f, WHITE, on ? 0.9f : 0.3f);
-    for (int k = 0; k < 3; k++) dr_line(cx - 3 + (float)k * 3, cy + 7, cx - 4 + (float)k * 4 + sinf(t * 2 + (float)k) * 2, cy + 15, shade(h, on, 0.8f), 0.7f, 1);
+    dr_round((int)x - 4, (int)y - 7, 8, 14, 2, col(30, 30, 32), 1.f);
+    dr_disc(x, y, 2.6f, col(190, 192, 198), 1.f);
+    dr_line(x, y, x, y + (up ? -8.f : 8.f), col(200, 202, 208), 1.f, 2.4f);
 }
-static void draw_lure(int cat, float cx, float cy, int on, double t)
+static void button(float x, float y, Col c, int lit)
 {
-    Col h = screen_hue(cat);
-    float tt = (float)t;
-    switch (cat) {
-    case CAT_REVERB:   lure_bobber(cx, cy, h, on); break;
-    case CAT_DELAY:    lure_spoon(cx, cy, h, on, tt); break;
-    case CAT_MOD:      lure_fly(cx, cy, h, on, tt); break;
-    case CAT_FILTER:   lure_plug(cx, cy, h, on, tt); break;
-    case CAT_TEXTURE:  lure_worm(cx, cy, h, on, tt); break;
-    case CAT_DYNAMICS: lure_popper(cx, cy, h, on); break;
-    default:           lure_angler(cx, cy, h, on, tt); break;
+    if (lit) dr_glow(x, y, 12, c, 0.6f);
+    dr_disc(x, y + 1, 6.5f, col(0, 0, 0), 0.4f);
+    dr_disc(x, y, 6.5f, col(20, 20, 22), 1.f);
+    dr_disc(x, y, 5.f, lit ? col_mix(c, col(255, 255, 255), 0.3f) : col_scale(c, 0.55f), 1.f);
+    dr_disc(x - 1.5f, y - 1.5f, 1.6f, col(255, 255, 255), 0.35f);
+}
+static void oled(int x, int y, int w, int h)
+{
+    dr_round(x - 2, y - 2, w + 4, h + 4, 2, col(70, 72, 78), 1.f);
+    dr_blend(x, y, w, h, OLED_BG, 1.f);
+}
+/* the jack panel: a little darker on light faces, lighter on dark ones */
+static Col panel_tone(const Style *st)
+{
+    float lum = st->face.r * 0.3f + st->face.g * 0.59f + st->face.b * 0.11f;
+    return col_scale(st->face, lum > 140.f ? 0.84f : 1.35f);
+}
+static void faceplate(int x, int y, int w, int h, const Style *st)
+{
+    dr_blend(x, y, w, h, st->face, 1.f);
+    if (st->brushed) for (int yy = y; yy < y + h; yy++) dr_blend(x, yy, w, 1, col(255, 255, 255), 0.06f * hsh(yy, x));
+    dr_vline(x, y, y + h - 1, col(255, 255, 255), 0.15f);
+    dr_vline(x + w - 1, y, y + h - 1, col(0, 0, 0), 0.4f);
+}
+
+/* ---------- modules ---------- */
+
+typedef struct { float in_x, in_y, out_x, out_y; } Jacks;
+
+/* an effect module: its knobs show the effect's first three settings */
+static Jacks fx_module(int x, int y, int w, int h, const FxDef *d, const float *k, int on, int ringing, int act, float lvl, int sel, double t)
+{
+    const Style *st = &RS[d->category];
+    Jacks j;
+    faceplate(x, y, w, h, st);
+    screw((float)x + 7, (float)y - 6);
+    screw((float)(x + w - 8), (float)(y + h + 6));
+    float cx = (float)x + (float)w / 2.f;
+    dr_text_c((int)cx, y + 6, d->name, 1, st->ink, 1.f);
+    dr_blend((int)cx - 8, y + 17, 16, 2, st->accent, 0.9f);
+    /* the main knob and two small ones */
+    knob(cx, (float)y + 46, 15.f, k[0], st->cap, st->ink, 0, d->category != CAT_FILTER);
+    dr_text_c((int)cx, y + 67, d->p[0].name, 1, st->ink, 0.8f);
+    for (int s = 1; s <= 2 && s < d->nparams; s++) {
+        float kx = cx + (s == 1 ? -16.f : 16.f);
+        knob(kx, (float)y + 94, 7.f, k[s], st->cap, st->ink, 0, 1);
+        dr_text_c((int)kx, y + 106, cut(d->p[s].name, 4), 1, st->ink, 0.65f);
+    }
+    /* the switch shows on / off; three lights show how much sound is going through */
+    toggle(cx - 16, (float)y + 134, on);
+    for (int q = 0; q < 3; q++) {
+        float th = q == 0 ? 0.03f : q == 1 ? 0.15f : 0.45f;
+        led(cx + 2.f + (float)q * 8.f, (float)y + 134, st->accent, (on || ringing) && lvl > th ? 1.f : 0.f);
+    }
+    dr_disc(cx, (float)y + 160, 3.5f, col(220, 220, 224), 1.f);   /* a trimpot */
+    dr_line(cx - 2.5f, (float)y + 160, cx + 2.5f, (float)y + 160, col(40, 40, 44), 1.f, 1);
+    float pw = on ? 1.f : ringing ? 0.35f + 0.25f * sinf((float)t * 4.f) : 0.f;   /* the power light */
+    led(cx, (float)y + 178, RED, pw);
+    /* the jack panel: a button if the effect has an X action, IN and OUT */
+    dr_blend(x + 4, y + h - 64, w - 8, 58, panel_tone(st), 1.f);
+    const char *a = d->action ? d->action : d->tap_param >= 0 ? "TAP" : NULL;
+    if (a) {
+        dr_text_c((int)cx, y + h - 61, cut(a, 7), 1, st->ink, 0.75f);
+        button(cx, (float)(y + h - 43), st->accent, act);
+    } else {
+        dr_text_c((int)cx, y + h - 61, "CV", 1, st->ink, 0.55f);
+        jack(cx, (float)(y + h - 43));
+    }
+    dr_text_c(x + 12, y + h - 30, "IN", 1, st->ink, 0.7f);
+    dr_text_c(x + w - 13, y + h - 30, "OUT", 1, st->ink, 0.7f);
+    j.in_x = (float)(x + 12); j.in_y = (float)(y + h - 15);
+    j.out_x = (float)(x + w - 13); j.out_y = (float)(y + h - 15);
+    jack(j.in_x, j.in_y);
+    jack(j.out_x, j.out_y);
+    if (!on) dr_blend(x, y, w, h, col(0, 0, 0), ringing ? 0.25f : 0.4f);
+    if (sel) {
+        dr_round_line(x - 2, y - 2, w + 4, h + 4, 3, WARM, 1.f);
+        dr_round_line(x - 3, y - 3, w + 6, h + 6, 4, WARM, 0.4f);
+    }
+    return j;
+}
+static void blank_module(int x, int y, int w, int h, int sel, int label)
+{
+    dr_blend(x, y, w, h, BLANK, 1.f);
+    for (int yy = y; yy < y + h; yy++) dr_blend(x, yy, w, 1, col(255, 255, 255), 0.03f * hsh(yy, x));
+    dr_vline(x, y, y + h - 1, col(255, 255, 255), 0.12f);
+    dr_vline(x + w - 1, y, y + h - 1, col(0, 0, 0), 0.4f);
+    screw((float)x + 7, (float)y - 6);
+    screw((float)(x + w - 8), (float)(y + h + 6));
+    if (label) dr_text_c(x + w / 2, y + h / 2 - 8, "EMPTY", 1, GREY, sel ? 0.9f : 0.5f);
+    if (sel) {
+        dr_text_c(x + w / 2, y + h / 2 + 6, "A: ADD", 1, WARM, 0.9f);
+        dr_round_line(x - 2, y - 2, w + 4, h + 4, 3, WARM, 1.f);
     }
 }
-
-/* ---------- the line: rod, lures, fish ---------- */
-
-#define LINE_Y 138
-static float slot_x(int i) { return 96.f + (float)i * 64.f; }
-
-static void tag(float cx, int y, const char *name, int sel, int dim)
+/* IN and OUT: a level knob and a column of meter lights */
+static Jacks util_module(int x, int y, int w, int h, const char *title, float knob_v, float lvl, float clip_t)
 {
-    int tw = dr_text_w(name, 1);
-    tw += tw > 54 ? 3 : 8;   /* the longest names still fit between hooks */
-    dr_round((int)cx - tw / 2 + 1, y + 1, tw, 11, 3, col(0, 0, 0), 0.3f);
-    dr_round((int)cx - tw / 2, y, tw, 11, 3, sel ? CREAM : col_scale(CREAM, dim ? 0.6f : 0.88f), 1.f);
-    dr_text_c((int)cx, y + 2, name, 1, INKC, 1.f);
-}
-
-static void line_and_lures(const UiState *u, float ph)
-{
-    Sky s = sky_at(ph);
-    float t = (float)u->t;
-    Col line_c = col_mix(s.light, WHITE, 0.4f);
-    int focus = u->mode == M_CHAIN || u->mode == M_MENU || u->mode == M_MOVE;
-    float mute = u->muted ? 0.25f : 1.f;
-
-    /* the rod, from the bank at the bottom left */
-    dr_line(-6, 176, 34, 72, col(96, 60, 34), 1.f, 4.5f);
-    dr_line(34, 72, 48, 44, col(140, 96, 58), 1.f, 2.5f);
-    for (int k = 0; k < 3; k++) dr_disc(14.f + (float)k * 8.f, 124.f - (float)k * 20.f, 1.5f, col(200, 200, 210), 0.8f);
-    dr_disc(18, 140, 6, col(60, 62, 70), 1.f);
-    dr_disc(18, 140, 2.5f, col(210, 210, 220), 1.f);
-    dr_text(30, 162, "IN", 1, CREAM, 0.95f);
-
-    /* the line: rod tip down to the water, then along the lures to the fish */
-    for (int k = 0; k < 40; k++) {
-        float a = (float)k / 40.f, b = (float)(k + 1) / 40.f;
-        dr_line(48 + (slot_x(0) - 48) * a, 44 + (LINE_Y - 44) * a * a, 48 + (slot_x(0) - 48) * b, 44 + (LINE_Y - 44) * b * b, line_c, 0.55f, 1);
-    }
-    float lvl = fminf(1.f, sqrtf(show_in) * 1.4f) * mute;
-    for (int i = 0; i < NSLOTS; i++) {
-        float x0 = slot_x(i), x1 = i < NSLOTS - 1 ? slot_x(i + 1) : 470.f;
-        float y1 = i < NSLOTS - 1 ? (float)LINE_Y : 172.f;
-        for (int k = 0; k < 16; k++) {
-            float a = (float)k / 16.f, b = (float)(k + 1) / 16.f;
-            dr_line(x0 + (x1 - x0) * a, LINE_Y + (y1 - LINE_Y) * a + 3 * sinf(3.14f * a),
-                    x0 + (x1 - x0) * b, LINE_Y + (y1 - LINE_Y) * b + 3 * sinf(3.14f * b), line_c, 0.45f, 1);
-        }
-        const FxDef *d = engine_fx(i);
-        if (d && (engine_on(i) || engine_ringing(i))) lvl = fmaxf(lvl * 0.85f, fminf(1.f, sqrtf(show_slot[i]) * 1.4f) * mute);
-        if (lvl > 0.02f)   /* the sound travelling along the line */
-            for (float m = fmodf(t * 22, 12); m < x1 - x0; m += 12) {
-                float a = m / (x1 - x0);
-                dr_disc(x0 + m, LINE_Y + (y1 - LINE_Y) * a + 3 * sinf(3.14f * a), 1.1f, WHITE, 0.75f * lvl);
-            }
-    }
-
-    for (int i = 0; i < NSLOTS; i++) {
-        const FxDef *d = engine_fx(i);
-        int sel = i == u->sel_slot, lifted = sel && u->mode == M_MOVE;
-        float cx = slot_x(i), cy = LINE_Y + sinf(t * 2.f + (float)i) * 1.2f;
-        if (lifted) cy -= 26;
-        if (!d) {   /* a bare hook */
-            dr_ellipse_line(cx, HORIZON + 1, 12, 3, s.light, 0.15f);
-            dr_line(cx, cy - 16, cx, cy + 2, col(190, 190, 200), 0.7f, 1.2f);
-            hook(cx - 2, cy + 2, 0.8f);
-            tag(cx, 162, "EMPTY", sel && focus, 1);
-            if (sel) dr_text_c((int)cx, 176, G_UP, 1, CREAM, focus ? 0.9f : 0.4f);
-            continue;
-        }
-        Col h = screen_hue(d->category);
-        int on = engine_on(i), ringing = engine_ringing(i);
-        float act = fminf(1.f, sqrtf(show_slot[i]) * 1.6f);
-        if (!lifted)   /* ripples where the lure meets the water */
-            for (int k = 0; k < 3; k++) {
-                float r = 14.f + (float)k * 8.f + fmodf(t * 8, 8);
-                float a = on ? 0.18f + 0.4f * act : ringing ? 0.08f + 0.3f * act : 0.06f;
-                dr_ellipse_line(cx, HORIZON + 1, r, r * 0.22f, col_mix(s.light, h, 0.4f), a * (1 - (float)k * 0.3f));
-            }
-        if (sel && focus) dr_glow(cx, cy, 30, h, 0.28f);
-        if (on) dr_glow(cx, cy, 16 + 10 * act, h, 0.15f + 0.35f * act);
-        if (engine_action_active(i)) { float p = 0.5f + 0.5f * sinf(t * 2.5f); dr_ring(cx, cy, 19 + 3 * p, h, 0.4f + 0.4f * p); }
-        draw_lure(d->category, cx, cy, on, u->t);
-        if (lifted) {   /* swinging along the line */
-            dr_line(cx, cy - 24, cx, LINE_Y - 4, line_c, 0.5f, 1);
-            float p = 0.6f + 0.4f * sinf(t * 5);
-            if (i > 0) dr_text((int)cx - 30, (int)cy - 4, G_LEFT, 2, CREAM, p);
-            if (i < NSLOTS - 1) dr_text((int)cx + 20, (int)cy - 4, G_RIGHT, 2, CREAM, p);
-            tag(cx, 162, "MOVING", 1, 0);
-        } else {
-            tag(cx, 162, d->name, sel && focus, !on);
-            if (sel) dr_text_c((int)cx, 176, G_UP, 1, CREAM, focus ? 0.9f : 0.4f);
-        }
-    }
-
-    /* the fish at the end: OUT, glowing with what comes out */
-    float out = fminf(1.f, sqrtf(show_out) * 1.4f);
-    float fx = 474, fy = 172, wig = sinf(t * 3) * 2;
-    dr_glow(fx, fy, 24 + 14 * out, col(140, 220, 255), 0.12f + 0.3f * out);
-    dr_ellipse(fx, fy, 17, 7, col(70, 150, 190), 0.95f);
-    dr_ellipse(fx, fy - 2, 14, 3, col(50, 110, 150), 0.9f);
-    dr_tri(fx + 14, fy, fx + 26, fy - 8 + wig, fx + 26, fy + 8 + wig, col(70, 150, 190), 0.95f);
-    dr_disc(fx - 10, fy - 2, 1.6f, WHITE, 0.9f);
-    dr_text(452, 150, "OUT", 1, CREAM, 0.95f);
-}
-
-/* ---------- header ---------- */
-
-static void meter(int x, int y, int w, float lvl, float hold, float clip_t)
-{
-    dr_blend(x, y, w, 3, col(10, 20, 16), 0.8f);
+    const Style *st = &RS[UTIL];
+    Jacks j;
+    faceplate(x, y, w, h, st);
+    screw((float)x + 7, (float)y - 6);
+    screw((float)(x + w - 8), (float)(y + h + 6));
+    float cx = (float)x + (float)w / 2.f;
+    dr_text_c((int)cx, y + 6, title, 1, st->ink, 1.f);
+    dr_blend((int)cx - 8, y + 17, 16, 2, st->accent, 0.9f);
+    knob(cx, (float)y + 38, 9, knob_v, st->cap, st->ink, 0, 1);
+    dr_text_c((int)cx, y + 52, "LVL", 1, st->ink, 0.6f);
     float db = lvl > 1e-5f ? 20.f * log10f(lvl) : -100.f;
     float f = fminf(1.f, fmaxf(0.f, (db + 48.f) / 48.f));
-    Col c = clip_t > 0 ? RED : db > -6.f ? AMBER : col(140, 220, 190);
-    dr_blend(x, y, (int)((float)w * f), 3, c, 0.95f);
-    float hd = hold > 1e-5f ? 20.f * log10f(hold) : -100.f;
-    float hf = (hd + 48.f) / 48.f;
-    if (hf > 0 && hf <= 1) dr_vline(x + (int)((float)w * hf) - 1, y, y + 2, WHITE, 0.6f);
+    for (int k = 0; k < 10; k++) {   /* top light red, then amber, then green */
+        Col c = k == 0 ? RED : k < 3 ? AMBER : GREEN;
+        float on = k == 0 ? (clip_t > 0 ? 1.f : 0.f) : (f * 10.f >= (float)(10 - k) ? 1.f : 0.f);
+        led(cx, (float)(y + 74 + k * 13), c, on);
+    }
+    dr_text_c((int)cx, y + h - 50, "L R", 1, st->ink, 0.6f);
+    jack(cx, (float)(y + h - 34));
+    j.in_x = j.out_x = cx;
+    j.in_y = j.out_y = (float)(y + h - 15);
+    jack(cx, j.in_y);
+    return j;
 }
+static void cable(float x0, float y0, float x1, float y1, Col c, float sag)
+{
+    float px = x0, py = y0 + 6;
+    for (int k = 1; k <= 24; k++) {
+        float u = (float)k / 24.f, x = x0 + (x1 - x0) * u, y = y0 + 6 + (y1 - y0) * u + sag * 4.f * u * (1 - u);
+        dr_line(px + 1.5f, py + 2.5f, x + 1.5f, y + 2.5f, col(0, 0, 0), 0.35f, 4.5f);
+        dr_line(px, py, x, y, c, 1.f, 3.8f);
+        dr_line(px - 0.8f, py - 0.8f, x - 0.8f, y - 0.8f, col_mix(c, col(255, 255, 255), 0.55f), 0.45f, 1.f);
+        px = x; py = y;
+    }
+    for (int e = 0; e < 2; e++) {   /* plugs */
+        float x = e ? x1 : x0, y = e ? y1 : y0;
+        dr_round((int)x - 4, (int)y - 4, 8, 12, 2, col_scale(c, 0.75f), 1.f);
+        dr_blend((int)x - 4, (int)y - 4, 2, 12, col(255, 255, 255), 0.25f);
+        dr_disc(x, y, 3.f, col(40, 40, 44), 1.f);
+    }
+}
+
+static int slot_x(int i) { return X0 + IN_W + i * SLOT_W; }
+
+/* the whole row: IN, the six slots, OUT, and the cables between them */
+static void rack_row(const UiState *u)
+{
+    int focus = u->mode == M_CHAIN || u->mode == M_MENU || u->mode == M_MOVE;
+    float mute = u->muted ? 0.f : 1.f;
+    Jacks nodes[NSLOTS + 2];
+    int nn = 0;
+    float trim_k = (u->trim_db + 24.f) / 48.f, lvl_k = (u->level_db + 30.f) / 36.f;
+    nodes[nn++] = util_module(X0, MOD_Y, IN_W, MOD_H, "IN", trim_k, show_in, clip_in_t);
+    int lifted = u->mode == M_MOVE ? u->sel_slot : -1;
+    for (int i = 0; i < NSLOTS; i++) {
+        int x = slot_x(i), sel = focus && i == u->sel_slot;
+        const FxDef *d = engine_fx(i);
+        if (!d) { blank_module(x, MOD_Y, SLOT_W, MOD_H, sel, 1); continue; }
+        if (i == lifted) { dr_blend(x, MOD_Y, SLOT_W, MOD_H, col(6, 6, 8), 1.f); continue; }   /* its gap in the case */
+        float k[3];
+        for (int p = 0; p < 3; p++) k[p] = p < d->nparams ? engine_knob(i, p) : 0.f;
+        nodes[nn++] = fx_module(x, MOD_Y, SLOT_W, MOD_H, d, k, engine_on(i), engine_ringing(i), engine_action_active(i),
+                                fminf(1.f, sqrtf(show_slot[i]) * 1.5f) * mute, sel, u->t);
+    }
+    nodes[nn++] = util_module(X0 + IN_W + NSLOTS * SLOT_W, MOD_Y, IN_W, MOD_H, u->line_out ? "LINE" : "OUT", lvl_k, show_out, clip_out_t);
+    for (int c = 0; c + 1 < nn; c++) {
+        float dx = nodes[c + 1].in_x - nodes[c].out_x;
+        cable(nodes[c].out_x, nodes[c].out_y, nodes[c + 1].in_x, nodes[c + 1].in_y, CABLE[c % 8], 9.f + 5.f * (float)(c % 3) + dx * 0.04f);
+    }
+    if (lifted >= 0 && engine_fx(lifted)) {   /* the carried module, held out of the case */
+        const FxDef *d = engine_fx(lifted);
+        int x = slot_x(lifted);
+        float k[3];
+        for (int p = 0; p < 3; p++) k[p] = p < d->nparams ? engine_knob(lifted, p) : 0.f;
+        dr_blend(x + 6, MOD_Y + 4, SLOT_W, MOD_H, col(0, 0, 0), 0.5f);
+        fx_module(x, MOD_Y - 10, SLOT_W, MOD_H, d, k, engine_on(lifted), engine_ringing(lifted), 0, 0.f, 1, u->t);
+        float p = 0.6f + 0.4f * sinf((float)u->t * 5.f);
+        if (lifted > 0) dr_text(x - 12, MOD_Y + MOD_H / 2 - 7, G_LEFT, 2, WARM, p);
+        if (lifted < NSLOTS - 1) dr_text(x + SLOT_W + 2, MOD_Y + MOD_H / 2 - 7, G_RIGHT, 2, WARM, p);
+    }
+    if (focus) {   /* a marker on the top rail over the chosen slot */
+        float cx = (float)slot_x(u->sel_slot) + SLOT_W / 2.f;
+        dr_tri(cx - 5, CASE_TOP + 1, cx + 5, CASE_TOP + 1, cx, CASE_TOP + 8, ORANGE, 1.f);
+    }
+}
+
+/* ---------- header and footer ---------- */
 
 static void header(const UiState *u)
 {
-    for (int y = 0; y < 40; y++) dr_blend(0, y, SCR_W, 1, col(8, 10, 20), 0.7f * (1.f - (float)y / 40.f));   /* keeps text readable over a bright sky */
-    dr_text(14, 10, "T A C K L E B O X", 1, LID, 1.f);
-    char buf[80];
+    dr_blend(0, 0, SCR_W, 32, col(16, 16, 18), 1.f);
+    dr_text(12, 7, "R A C K", 1, ORANGE, 1.f);
+    char buf[96];
     if (u->scratch) snprintf(buf, sizeof(buf), "NEW");
     else snprintf(buf, sizeof(buf), "%02d", u->patch + 1);
-    dr_text(124, 10, buf, 1, u->scratch ? AMBER : MOSS, 1.f);
-    int w = dr_text(124 + dr_text_w(buf, 1) + 8, 10, u->patch_name ? u->patch_name : "", 1, WHITE, 1.f);
-    if (u->edited) dr_text(124 + dr_text_w(buf, 1) + 12 + w, 10, "*", 1, AMBER, 1.f);
-
-    dr_text(330, 10, "IN", 1, MOSS, 1.f);
-    meter(346, 9, 60, show_in, hold_in, clip_in_t);
-    dr_text(414, 10, "OUT", 1, MOSS, 1.f);
-    meter(436, 9, 62, show_out, hold_out, clip_out_t);
-
+    dr_text(70, 3, buf, 2, u->scratch ? AMBER : GREY, 1.f);   /* the patch, big */
+    int nx = 70 + dr_text_w(buf, 2) + 10;
+    int w = dr_text(nx, 3, u->patch_name ? u->patch_name : "", 2, SILK, 1.f);
+    if (u->edited) dr_text(nx + w + 4, 3, "*", 2, AMBER, 1.f);
     if (u->battery >= 0) {
         snprintf(buf, sizeof(buf), "%s%d%%", u->charging ? "+" : "", u->battery);
-        Col bc = u->battery <= 15 && !u->charging ? AMBER : MOSS;
+        Col bc = u->battery <= 15 && !u->charging ? AMBER : GREY;
         int bw = dr_text_w(buf, 1);
-        dr_text_r(SCR_W - 14, 26, buf, 1, bc, 1.f);
-        int bx = SCR_W - 14 - bw - 22, by = 25;
+        dr_text_r(SCR_W - 10, 6, buf, 1, bc, 1.f);
+        int bx = SCR_W - 10 - bw - 22, by = 5;
         dr_round_line(bx, by, 16, 9, 2, bc, 0.9f);
         dr_blend(bx + 16, by + 3, 2, 3, bc, 0.9f);
         dr_blend(bx + 2, by + 2, (int)(12.f * (float)u->battery / 100.f + 0.5f), 5, bc, 0.9f);
     }
-    if (!u->a.out_ok) dr_text(14, 26, "NO SOUND OUTPUT FOUND - CHECK THE ADAPTER", 1, RED, 0.7f + 0.3f * sinf((float)u->t * 3));
-    else if (!u->a.in_ok) dr_text(14, 26, "NO INPUT YET - PLUG IN THE ADAPTER", 1, AMBER, 0.65f + 0.3f * sinf((float)u->t * 3));
+    if (!u->a.out_ok) dr_text(12, 22, "NO SOUND OUTPUT FOUND - CHECK THE ADAPTER", 1, RED, 0.7f + 0.3f * sinf((float)u->t * 3));
+    else if (!u->a.in_ok) dr_text(12, 22, "NO INPUT YET - PLUG IN THE ADAPTER", 1, AMBER, 0.65f + 0.3f * sinf((float)u->t * 3));
     else {
         char used[12] = "";
         if (u->input_mode == INPUT_AUTO)
@@ -439,295 +351,264 @@ static void header(const UiState *u)
         snprintf(buf, sizeof(buf), "TRIM %+d  LEVEL %+d  IN %s%s  OUT %s  CPU %d%%  %d MS",
                  (int)lrintf(u->trim_db), (int)lrintf(u->level_db), INPUT_MODE_NAMES[u->input_mode], used,
                  u->line_out ? "LINE" : u->a.out_label, (int)lrintf(u->a.load * 100.f), (int)lrintf(u->a.latency_ms));
-        int w2 = dr_text(14, 26, buf, 1, MOSS, 0.85f);
-        if (u->line_out) {   /* for setting levels on the iPad or recorder: the recent output peak */
+        int w2 = dr_text(12, 22, buf, 1, GREY, 1.f);
+        if (u->line_out) {   /* for setting levels on an iPad or recorder */
             float pk = hold_out > 1e-4f ? 20.f * log10f(hold_out) : -99.f;
             if (pk > -60.f) snprintf(buf, sizeof(buf), "PEAK %d", (int)lrintf(pk));
             else snprintf(buf, sizeof(buf), "PEAK --");
-            dr_text(14 + w2 + 12, 26, buf, 1, pk > -3.f ? AMBER : CREAM, 0.95f);
+            dr_text(12 + w2 + 10, 22, buf, 1, pk > -3.f ? AMBER : SILK, 1.f);
         }
     }
 }
 
-/* ---------- the open tackle box: settings ---------- */
-
-static void param_row(int x, int y, int w, const ParamDef *p, float knob, int sel, Col hue)
+/* the bottom: one line about what's chosen (or a message), one line of buttons */
+static void footer(const UiState *u, const char *desc, const char *keys)
 {
-    if (sel) dr_round(x + 6, y - 3, w - 12, 15, 5, BOX_D, 1.f);
-    dr_text(x + 18, y + 1, p->name, 1, sel ? CREAM : MOSS, 1.f);
-    int x0 = 120, x1 = 380;
-    if (fx_param_is_discrete(p)) {   /* separate compartments */
-        int n = p->nlabels, cur = (int)fx_param_value(p, knob), cw = (x1 - x0) / (n > 0 ? n : 1);
-        for (int i = 0; i < n; i++) dr_round(x0 + i * cw + 1, y, cw - 2, 8, 2, i == cur ? hue : col_mix(BOX_D, BOX_L, 0.5f), 1.f);
-    } else {
-        int xk = x0 + (int)((float)(x1 - x0) * knob);
-        for (int xx = x0; xx < x1; xx += 3) dr_px(xx, y + 4, MOSS, 0.35f);   /* line left on the spool */
-        dr_line((float)x0, (float)y + 4, (float)xk, (float)y + 4, CREAM, 0.95f, 1.2f);
-        dr_disc((float)xk, (float)y + 4.5f, sel ? 5.f : 4.f, col(150, 152, 162), 1.f);   /* split-shot sinker */
-        dr_disc((float)xk - 1.5f, (float)y + 3, 1.4f, WHITE, 0.7f);
-    }
-    char v[24];
-    fx_param_format(p, knob, v, sizeof(v));
-    dr_text_r(482, y + 1, v, 1, sel ? CREAM : MOSS, 1.f);
-    if (sel) { dr_text(488, y + 1, G_RIGHT, 1, CREAM, 0.9f); dr_text(472 - dr_text_w(v, 1) - 6, y + 1, G_LEFT, 1, CREAM, 0.9f); }
-}
-
-static void card(const UiState *u)
-{
-    int x = 10, y = 194, w = SCR_W - 20, h = 158;
-    int active = u->mode == M_SETTINGS;
-    const FxDef *d = engine_fx(u->sel_slot);
-    dr_blend(x + w, y + 4, 3, h - 2, col(0, 0, 0), 0.35f);   /* shadow, only where it shows */
-    dr_round(x, y - 6, w, 14, 6, LID, 1.f);   /* orange lid lip */
-    dr_hline(x + 8, x + w - 9, y - 4, col(255, 170, 110), 0.6f);
-    dr_round(x, y, w, h, 10, BOX, 1.f);
-    dr_round_line(x, y, w, h, 10, active ? CREAM : BOX_L, active ? 0.9f : 0.7f);
-    dr_round(SCR_W / 2 - 24, y - 11, 48, 9, 3, col(196, 98, 36), 1.f);   /* latch */
-    dr_blend(SCR_W / 2 - 14, y - 8, 28, 2, col(255, 190, 130), 0.6f);
-    char buf[48];
-    if (!d) {
-        snprintf(buf, sizeof(buf), "HOOK %d IS EMPTY", u->sel_slot + 1);
-        dr_round(x + 12, y + 10, dr_text_w(buf, 2) + 24, 28, 5, CREAM, 1.f);
-        dr_text(x + 24, y + 17, buf, 2, INKC, 1.f);
-        dr_text(x + 18, y + 54, "PRESS A TO CHOOSE A LURE FROM THE TACKLE BOX", 1, MOSS, 1.f);
-        return;
-    }
-    Col hue = screen_hue(d->category);
-    int on = engine_on(u->sel_slot);
-    /* sticker label */
-    int lw = dr_text_w(d->name, 2) + 30;
-    if (lw < 140) lw = 140;
-    dr_round(x + 12, y + 10, lw, 32, 5, CREAM, 1.f);
-    dr_blend(x + 12, y + 10, 6, 32, hue, 1.f);
-    dr_text(x + 24, y + 14, d->name, 2, INKC, 1.f);
-    dr_text(x + 24, y + 31, CAT_NAMES[d->category], 1, RUST, 1.f);
-    dr_text(x + 22 + lw, y + 13, d->about, 1, CREAM, 0.95f);
-    /* on / off and the X action */
-    const char *st = on ? "ON THE LINE" : engine_ringing(u->sel_slot) ? "RINGING OUT" : "OFF";
-    int sw = dr_text_w(st, 1) + 14;
-    dr_round(x + w - 12 - sw, y + 28, sw, 13, 6, on ? hue : BOX_D, 1.f);
-    dr_text_c(x + w - 12 - sw / 2, y + 31, st, 1, on ? INKC : MOSS, 1.f);
-    const char *act = d->action ? d->action : d->tap_param >= 0 ? "TAP" : NULL;
-    if (act) {
-        int lit = engine_action_active(u->sel_slot);
-        snprintf(buf, sizeof(buf), "X %s", act);
-        int bw = dr_text_w(buf, 1) + 14;
-        dr_round(x + w - 20 - sw - bw, y + 28, bw, 13, 6, lit ? hue : BOX_D, 1.f);
-        dr_text_c(x + w - 20 - sw - bw / 2, y + 31, buf, 1, lit ? INKC : CREAM, 1.f);
-    }
-    if (!active) dr_text(x + 22 + lw, y + 30, G_DOWN " TO ADJUST", 1, MOSS, 0.8f);
-    dr_hline(x + 8, x + w - 9, y + 48, BOX_D, 1.f);
-    for (int p = 0; p < d->nparams; p++)
-        param_row(x, y + 56 + p * 16, w, &d->p[p], engine_knob(u->sel_slot, p), active && p == u->sel_param, hue);
-}
-
-/* ---------- footer ---------- */
-
-static void footer(const UiState *u)
-{
-    dr_blend(0, 358, SCR_W, 26, col(4, 10, 10), 0.5f);
     if (u->muted) {
         const char *m = "MUTED - START TO UNMUTE";
         int w = dr_text_w(m, 1) + 20;
-        dr_round(SCR_W / 2 - w / 2, 361, w, 15, 7, AMBER, 0.85f + 0.1f * sinf((float)u->t * 3));
-        dr_text_c(SCR_W / 2, 365, m, 1, INKC, 1.f);
-        return;
-    }
-    if (u->toast && u->toast[0] && u->toast_a > 0) { dr_text_c(SCR_W / 2, 366, u->toast, 1, WHITE, u->toast_a); return; }
-    const FxDef *d = engine_fx(u->sel_slot);
-    char buf[96];
-    switch (u->mode) {
-    case M_CHAIN:
-        if (!d) snprintf(buf, sizeof(buf), G_LEFT G_RIGHT " LURE   A CHOOSE A LURE   HOLD SELECT: GUIDE");
-        else {
-            const char *act = d->action ? d->action : d->tap_param >= 0 ? "TAP" : NULL;
-            char xs[24] = "";
-            if (act) snprintf(xs, sizeof(xs), "   X %s", act);
-            snprintf(buf, sizeof(buf), G_LEFT G_RIGHT " LURE   A MENU   B ON/OFF   " G_DOWN " ADJUST%s", xs);
-        }
-        break;
-    case M_MENU:     snprintf(buf, sizeof(buf), G_UP G_DOWN " CHOOSE   A OK   B BACK"); break;
-    case M_SETTINGS: snprintf(buf, sizeof(buf), G_UP G_DOWN " SETTING   " G_LEFT G_RIGHT " TURN   Y RESET   A ON/OFF   B BACK"); break;
-    case M_MOVE:     snprintf(buf, sizeof(buf), G_LEFT G_RIGHT " CARRY IT   A DROP HERE   B PUT IT BACK"); break;
-    default:         buf[0] = 0;
-    }
-    dr_text_c(SCR_W / 2, 366, buf, 1, CREAM, 0.9f);
+        dr_round(SCR_W / 2 - w / 2, 342, w, 15, 7, AMBER, 0.85f + 0.1f * sinf((float)u->t * 3));
+        dr_text_c(SCR_W / 2, 346, m, 1, col(30, 20, 10), 1.f);
+    } else if (u->toast && u->toast[0] && u->toast_a > 0) {
+        dr_text_c(SCR_W / 2, 346, u->toast, 1, WARM, u->toast_a);
+    } else if (desc) dr_text_c(SCR_W / 2, 346, desc, 1, SILK, 0.75f);
+    if (keys) dr_text_c(SCR_W / 2, 366, keys, 1, SILK, 0.9f);
 }
 
-/* ---------- overlays ---------- */
+static void dim_case(float a) { dr_blend(0, CASE_TOP, SCR_W, SCR_H - CASE_TOP, col(0, 0, 0), a); }
 
-static void dim_all(float a) { dr_blend(0, 0, SCR_W, SCR_H, col(0, 0, 8), a); }
+/* a big module that comes forward over the case */
+static void big_module(int x, int y, int w, int h, const Style *st, const char *title, int scale)
+{
+    dr_blend(x + w, y + 6, 4, h, col(0, 0, 0), 0.6f);   /* shadow */
+    dr_blend(x + 4, y + h, w, 6, col(0, 0, 0), 0.6f);
+    faceplate(x, y, w, h, st);
+    screw((float)x + 8, (float)y + 8); screw((float)(x + w - 9), (float)y + 8);
+    screw((float)x + 8, (float)(y + h - 9)); screw((float)(x + w - 9), (float)(y + h - 9));
+    dr_text_c(x + w / 2, y + 8, title, scale, st->ink, 1.f);
+    dr_blend(x + w / 2 - 14, y + 10 + 8 * scale, 28, 2, st->accent, 1.f);
+}
 
-/* the lure menu: a luggage tag tied to the lure */
+/* ---------- adjusting an effect ---------- */
+
+static void settings(const UiState *u)
+{
+    const FxDef *d = engine_fx(u->sel_slot);
+    if (!d) return;
+    
+    const Style *st = &RS[d->category];
+    int w = 236, h = 296, x = SCR_W / 2 - w / 2, y = 36;
+    big_module(x, y, w, h, st, d->name, 2);
+    int sp = u->sel_param < d->nparams ? u->sel_param : 0;
+    /* the module's little screen: the setting being turned */
+    oled(x + 22, y + 36, w - 44, 40);
+    const ParamDef *p = &d->p[sp];
+    float kv = engine_knob(u->sel_slot, sp);
+    char v[24];
+    fx_param_format(p, kv, v, sizeof(v));
+    dr_text(x + 28, y + 43, p->name, 1, OLED, 0.8f);
+    dr_text_r(x + w - 28, y + 40, v, 2, OLED, 1.f);   /* the value, big */
+    if (fx_param_is_discrete(p)) {
+        int n = p->nlabels > 0 ? p->nlabels : 1, cur = (int)fx_param_value(p, kv), cw = (w - 56) / n;
+        for (int i = 0; i < n; i++) dr_blend(x + 28 + i * cw + 1, y + 62, cw - 2, 7, OLED, i == cur ? 0.95f : 0.15f);
+    } else {
+        dr_blend(x + 28, y + 62, w - 56, 7, OLED, 0.15f);
+        dr_blend(x + 28, y + 62, (int)((float)(w - 56) * kv), 7, OLED, 0.95f);
+    }
+    /* the knobs: two big, then up to four small */
+    for (int q = 0; q < d->nparams; q++) {
+        float cx, cy, r;
+        if (q < 2) { cx = (float)x + (q ? 172.f : 64.f); cy = (float)y + 110.f; r = 21.f; }
+        else { cx = (float)x + 40.f + 52.f * (float)(q - 2); cy = (float)y + 182.f; r = 11.f; }
+        knob(cx, cy, r, engine_knob(u->sel_slot, q), st->cap, st->ink, q == sp, 1);
+        dr_text_c((int)cx, (int)(cy + r + 8), d->p[q].name, 1, st->ink, q == sp ? 1.f : 0.65f);
+    }
+    /* on / off and the X action */
+    int on = engine_on(u->sel_slot), ringing = engine_ringing(u->sel_slot);
+    led((float)(x + 30), (float)(y + 226), RED, on ? 1.f : ringing ? 0.4f : 0.f);
+    dr_text(x + 40, y + 223, on ? "ON" : ringing ? "RINGING OUT" : "OFF", 1, st->ink, 0.85f);
+    const char *a = d->action ? d->action : d->tap_param >= 0 ? "TAP" : NULL;
+    dr_blend(x + 6, y + h - 54, w - 12, 46, panel_tone(st), 1.f);
+    jack((float)(x + 30), (float)(y + h - 22));
+    jack((float)(x + w - 30), (float)(y + h - 22));
+    dr_text_c(x + 30, y + h - 46, "IN", 1, st->ink, 0.7f);
+    dr_text_c(x + w - 30, y + h - 46, "OUT", 1, st->ink, 0.7f);
+    if (a) {
+        char lb[24];
+        snprintf(lb, sizeof(lb), "X %s", a);
+        dr_text_c(x + w / 2, y + h - 46, lb, 1, st->ink, 0.85f);
+        button((float)(x + w / 2), (float)(y + h - 24), st->accent, engine_action_active(u->sel_slot));
+    } else {
+        dr_text_c(x + w / 2, y + h - 46, "CV", 1, st->ink, 0.55f);
+        jack((float)(x + w / 2), (float)(y + h - 22));
+    }
+    footer(u, d->about, G_UP G_DOWN " KNOB   " G_LEFT G_RIGHT " TURN   Y RESET   A ON/OFF   B BACK");
+}
+
+/* ---------- the module menu ---------- */
+
 static void slot_menu(const UiState *u)
 {
     if (!engine_fx(u->sel_slot)) return;
-    float cx = slot_x(u->sel_slot);
-    int w = 132, h = 106, x = (int)cx - w / 2, y = 182;
-    if (x < 8) x = 8;
-    if (x + w > SCR_W - 8) x = SCR_W - 8 - w;
-    dr_line(cx, 152, (float)(x + w / 2), (float)y + 6, col(200, 180, 140), 0.9f, 1.2f);   /* string */
-    dr_round(x + 3, y + 4, w, h, 6, col(0, 0, 0), 0.4f);
-    dr_round(x, y, w, h, 6, CREAM, 1.f);
-    dr_ring((float)(x + w / 2), (float)y + 8, 3, col(150, 120, 80), 1.f);   /* eyelet */
-    const char *items[MENU_COUNT] = { "SETTINGS", "CHANGE LURE", "MOVE",
-                                      engine_on(u->sel_slot) ? "TAKE OFF" : "PUT ON",
+    int w = 138, h = 112;
+    int x = slot_x(u->sel_slot) + SLOT_W / 2 - w / 2, y = 110;
+    if (x < 18) x = 18;
+    if (x + w > SCR_W - 18) x = SCR_W - 18 - w;
+    const Style *st = &RS[UTIL];
+    dr_round(x + 4, y + 6, w, h, 3, col(0, 0, 0), 0.6f);
+    faceplate(x, y, w, h, st);
+    screw((float)x + 7, (float)y + 7); screw((float)(x + w - 8), (float)(y + h - 8));
+    dr_text_c(x + w / 2, y + 5, "MENU", 1, st->ink, 0.8f);
+    oled(x + 10, y + 18, w - 20, h - 28);
+    const char *items[MENU_COUNT] = { "SETTINGS", "CHANGE MODULE", "MOVE", engine_on(u->sel_slot) ? "SWITCH OFF" : "SWITCH ON",
                                       u->remove_confirm ? "A AGAIN: REMOVE" : "REMOVE" };
     for (int i = 0; i < MENU_COUNT; i++) {
-        int ry = y + 18 + i * 17, s = i == u->menu_sel, danger = i == MENU_REMOVE;
-        if (s) dr_round(x + 5, ry - 3, w - 10, 15, 4, danger ? col(240, 200, 190) : col(214, 200, 166), 1.f);
-        dr_text(x + 16, ry + 1, items[i], 1, danger ? RED : INKC, 1.f);
-        if (s) dr_text(x + 7, ry + 1, G_RIGHT, 1, danger ? RED : INKC, 1.f);
+        int ry = y + 23 + i * 16, s = i == u->menu_sel, danger = i == MENU_REMOVE;
+        Col c = danger ? RED : OLED;
+        if (s) dr_blend(x + 12, ry - 3, w - 24, 14, c, 1.f);
+        dr_text(x + 18, ry, items[i], 1, s ? OLED_BG : c, 1.f);
     }
 }
 
-/* the tackle tray: choosing an effect */
-static void tray(const UiState *u)
+/* ---------- the catalogue: choosing a module ---------- */
+
+static void picker(const UiState *u)
 {
-    dim_all(0.5f);
-    int x = 20, y = 40, w = SCR_W - 40, h = 304;
-    dr_round(x + 3, y + 4, w, h, 12, col(0, 0, 0), 0.4f);
-    dr_round(x, y - 8, w, 16, 6, LID, 1.f);
-    dr_round(x, y, w, h, 12, BOX, 1.f);
-    char buf[64];
-    snprintf(buf, sizeof(buf), "TACKLE BOX  -  CHOOSE A LURE FOR HOOK %d", u->sel_slot + 1);
-    dr_text_c(SCR_W / 2, y + 9, buf, 1, CREAM, 1.f);
-    int tw = (w - 20) / CAT_COUNT;
-    for (int c = 0; c < CAT_COUNT; c++) {
-        int s = c == u->pick_cat;
-        dr_round(x + 10 + c * tw + 1, y + 22, tw - 2, 15, 4, s ? CREAM : BOX_D, 1.f);
-        dr_text_c(x + 10 + c * tw + tw / 2, y + 26, TAB_NAMES[c], 1, s ? INKC : screen_hue(c), 1.f);
-    }
     const FxDef *list[32];
     int n = fx_in_category(u->pick_cat, list, 32);
-    /* one compartment per lure, in a column, so Up / Down go straight down the list */
-    int rows = 5, rh = 44, first = u->pick_item - (rows - 1);
+    int per = 6, mw = 80, first = u->pick_item - (per - 1);
     if (first < 0) first = 0;
-    if (first > 0) dr_text_c(SCR_W / 2, y + 39, G_UP, 1, CREAM, 0.8f);
-    if (first + rows < n) dr_text_c(SCR_W / 2, y + 44 + rows * rh, G_DOWN, 1, CREAM, 0.8f);
-    for (int i = first; i < n && i < first + rows; i++) {
-        int cx = x + 10, cy = y + 46 + (i - first) * rh, cw = w - 20, s = i == u->pick_item;
-        dr_round(cx, cy, cw, rh - 4, 6, BOX_D, 1.f);
-        dr_round_line(cx, cy, cw, rh - 4, 6, s ? CREAM : BOX_L, s ? 1.f : 0.8f);
-        if (s) dr_glow((float)cx + 26, (float)cy + 20, 22, screen_hue(u->pick_cat), 0.35f);
-        draw_lure(u->pick_cat, (float)cx + 26, (float)cy + 22, 1, u->t);
-        dr_text(cx + 54, cy + 9, list[i]->name, 1, s ? CREAM : col(200, 220, 205), 1.f);
-        if (engine_fx(u->sel_slot) == list[i]) dr_text_r(cx + cw - 10, cy + 9, "ON THE LINE", 1, screen_hue(u->pick_cat), 0.9f);
-        dr_text(cx + 54, cy + 23, list[i]->about, 1, s ? col(170, 200, 180) : col(130, 160, 140), 1.f);
+    for (int i = first; i < n && i < first + per; i++) {
+        int x = X0 + 2 + (i - first) * mw, s = i == u->pick_item;
+        float k[3];
+        for (int p = 0; p < 3; p++) k[p] = p < list[i]->nparams ? fx_param_default_knob(&list[i]->p[p]) : 0.f;
+        fx_module(x, MOD_Y + 14 - (s ? 6 : 0), mw - 2, MOD_H - 14, list[i], k, 1, 0, 0, s ? 0.5f + 0.5f * sinf((float)u->t * 3.f) : 0.f, s, u->t);
     }
-    if (n == 0) dr_text_c(SCR_W / 2, y + 120, "NOTHING IN THIS TRAY YET", 1, MOSS, 1.f);
-    dr_text_c(SCR_W / 2, y + h - 16, G_LEFT G_RIGHT " TRAY   " G_UP G_DOWN " LURE   A TIE IT ON   B CLOSE", 1, CREAM, 0.85f);
+    if (first > 0) dr_text(3, MOD_Y + MOD_H / 2, G_LEFT, 1, WARM, 1.f);
+    if (first + per < n) dr_text(SCR_W - 9, MOD_Y + MOD_H / 2, G_RIGHT, 1, WARM, 1.f);
+    if (n == 0) dr_text_c(SCR_W / 2, MOD_Y + MOD_H / 2, "NOTHING HERE YET", 1, GREY, 1.f);
+    /* the kinds, as tabs on the top rail */
+    int tw = (SCR_W - 28) / CAT_COUNT;
+    for (int c = 0; c < CAT_COUNT; c++) {
+        int x = 14 + c * tw, s = c == u->pick_cat;
+        dr_round(x + 1, CASE_TOP, tw - 2, 13, 2, s ? RS[c].accent : col(60, 62, 68), 1.f);
+        dr_text_c(x + tw / 2, CASE_TOP + 3, TAB_NAMES[c], 1, s ? col(10, 10, 12) : col(200, 200, 206), 1.f);
+    }
+    char desc[96] = "";
+    if (n > 0) {
+        const FxDef *d = list[u->pick_item < n ? u->pick_item : 0];
+        snprintf(desc, sizeof(desc), "%s%s   %d OF %d", d->about, engine_fx(u->sel_slot) == d ? " (IN THIS SLOT)" : "", u->pick_item + 1, n);
+    }
+    footer(u, desc, G_UP G_DOWN " KIND   " G_LEFT G_RIGHT " MODULE   A PATCH IT IN   B CLOSE");
 }
 
-/* the catch log: patches */
-static void catch_log(const UiState *u)
+/* ---------- MEMORY: patches ---------- */
+
+static void memory(const UiState *u)
 {
-    dim_all(0.55f);
-    int x = 24, y = 34, w = SCR_W - 48, h = 314, mid = x + w / 2;
-    dr_round(x - 4, y - 4, w + 8, h + 8, 6, col(70, 46, 30), 1.f);   /* leather cover */
-    dr_round(x, y, w, h, 3, PAPER, 1.f);
-    dr_blend(mid - 6, y, 12, h, col(0, 0, 0), 0.10f);                /* the spine */
-    dr_vline(mid, y, y + h - 1, col(150, 130, 100), 0.8f);
-    dr_text_c(x + w / 4, y + 10, "CATCH LOG", 2, INKC, 1.f);
-    int rows = 13, first = u->patch_sel - rows / 2;
+    
+    const Style *st = &RS[UTIL];
+    int w = 330, h = 296, x = SCR_W / 2 - w / 2, y = 36;
+    big_module(x, y, w, h, st, "MEMORY", 1);
+    oled(x + 14, y + 26, w - 28, 214);
+    int rows = 11, first = u->patch_sel - rows / 2;
     if (first < 0) first = 0;
     if (first > NPATCHES - rows) first = NPATCHES - rows;
-    for (int r = 0; r < rows; r++) dr_hline(x + 10, mid - 12, y + 44 + r * 19, col(140, 170, 210), 0.45f);
-    dr_vline(x + 34, y + 30, y + h - 8, col(210, 110, 100), 0.6f);   /* red margin */
+    int lw = 168;
     for (int r = 0; r < rows; r++) {
-        int i = first + r, ry = y + 30 + r * 19;
+        int i = first + r, ry = y + 32 + r * 19, s = i == u->patch_sel;
         const Patch *p = patch_get(i);
-        int s = i == u->patch_sel;
-        if (s) dr_round(x + 6, ry - 2, mid - x - 16, 17, 3, col(250, 226, 150), 1.f);
-        char n[16];
-        snprintf(n, sizeof(n), "%02d", i + 1);
-        dr_text(x + 12, ry + 3, n, 1, col(120, 100, 80), 1.f);
-        dr_text(x + 42, ry + 3, p->used ? p->name : "-", 1, p->used ? INKC : col(160, 140, 120), 1.f);
-        if (i == u->patch && !u->scratch) dr_disc((float)(mid - 20), (float)ry + 6.5f, 3, LID, 1.f);
+        if (s) dr_blend(x + 16, ry - 4, lw, 16, OLED, 1.f);
+        char nb[16];
+        snprintf(nb, sizeof(nb), "%02d", i + 1);
+        dr_text(x + 20, ry, nb, 1, s ? OLED_BG : col_scale(OLED, 0.6f), 1.f);
+        dr_text(x + 40, ry, p->used ? cut(p->name, 20) : "-", 1, s ? OLED_BG : p->used ? OLED : col_scale(OLED, 0.4f), 1.f);
+        if (i == u->patch && !u->scratch) dr_disc((float)(x + 14 + lw - 6), (float)ry + 3.5f, 2.5f, s ? OLED_BG : ORANGE, 1.f);
     }
-    /* the right page: the chosen catch */
+    int rx = x + 14 + lw + 10;
+    dr_vline(rx - 6, y + 30, y + 236, OLED, 0.3f);
     const Patch *p = patch_get(u->patch_sel);
-    char n[16];
-    snprintf(n, sizeof(n), "%02d", u->patch_sel + 1);
-    dr_text(mid + 16, y + 14, "NO.", 1, col(120, 100, 80), 1.f);
-    dr_text(mid + 40, y + 10, n, 2, INKC, 1.f);
+    char nb[16];
+    snprintf(nb, sizeof(nb), "%02d", u->patch_sel + 1);
+    dr_text(rx, y + 32, nb, 2, OLED, 1.f);
     if (p->used) {
-        dr_text(mid + 16, y + 34, p->name, 1, INKC, 1.f);
-        dr_hline(mid + 16, x + w - 16, y + 46, col(150, 130, 100), 0.6f);
         int k = 0;
         for (int sl = 0; sl < NSLOTS; sl++)
             if (p->slot[sl].def) {
-                float lx = (float)(mid + 34 + (k % 3) * 66), ly = (float)(y + 86 + (k / 3) * 70);
-                draw_lure(p->slot[sl].def->category, lx, ly, p->slot[sl].on, 1.0);
-                dr_text_c((int)lx, (int)ly + 24, p->slot[sl].def->name, 1, INKC, 1.f);
+                int ry = y + 56 + k * 16;
+                dr_disc((float)rx + 3, (float)ry + 3, 2.5f, RS[p->slot[sl].def->category].accent, p->slot[sl].on ? 1.f : 0.35f);
+                dr_text(rx + 10, ry, p->slot[sl].def->name, 1, OLED, p->slot[sl].on ? 0.9f : 0.45f);
                 k++;
             }
     } else {
-        dr_text(mid + 16, y + 34, "AN EMPTY PAGE", 1, col(150, 130, 110), 1.f);
-        dr_text(mid + 16, y + 52, "SAVE THE LINE HERE WITH Y", 1, col(150, 130, 110), 1.f);
+        dr_text(rx, y + 58, "EMPTY", 1, col_scale(OLED, 0.6f), 1.f);
+        dr_text(rx, y + 74, "Y SAVES HERE", 1, col_scale(OLED, 0.6f), 1.f);
     }
-    dr_text(mid + 16, y + h - 54, "LOAD ONTO THE LINE: A", 1, col(110, 90, 70), 1.f);
-    dr_text(mid + 16, y + h - 40, "SAVE HERE: Y   SURPRISE: X", 1, col(110, 90, 70), 1.f);
-    dr_text(mid + 16, y + h - 26, "RENAME: SEL+Y   JUMP: L1/R1", 1, col(110, 90, 70), 1.f);
-    dr_text(mid + 16, y + h - 12, "BACK: B", 1, col(110, 90, 70), 1.f);
+    static const char *B[3] = { "A LOAD", "Y SAVE", "X SURPRISE" };
+    for (int k = 0; k < 3; k++) {
+        float bx = (float)(x + 60 + k * 105), by = (float)(y + h - 24);
+        dr_text_c((int)bx, (int)by - 22, B[k], 1, st->ink, 0.75f);
+        dr_disc(bx, by, 9, col(20, 20, 22), 1.f);
+        dr_disc(bx, by, 7, k == 2 ? col(240, 120, 40) : col(210, 210, 214), 1.f);
+        dr_disc(bx - 2, by - 2, 2, col(255, 255, 255), 0.4f);
+    }
+    footer(u, "SELECT + Y RENAMES THE CHOSEN PATCH", G_UP G_DOWN " PATCH   L1 R1 JUMP 10   A LOAD   B BACK");
 }
 
-/* naming: keys as tackle-box compartments, the name written on a label */
+/* ---------- naming: a keypad module ---------- */
+
 static void naming(const UiState *u)
 {
-    dim_all(0.55f);
-    int x = 32, y = 40, w = SCR_W - 64, h = 300;
-    dr_round(x + 3, y + 4, w, h, 12, col(0, 0, 0), 0.4f);
-    dr_round(x, y - 8, w, 16, 6, LID, 1.f);
-    dr_round(x, y, w, h, 12, BOX, 1.f);
-    dr_text_c(SCR_W / 2, y + 10, u->name_title ? u->name_title : "", 1, CREAM, 1.f);
-    dr_round(x + 24, y + 26, w - 48, 28, 6, CREAM, 1.f);
+    
+    const Style *st = &RS[UTIL];
+    int w = 470, h = 296, x = SCR_W / 2 - w / 2, y = 36;
+    big_module(x, y, w, h, st, u->name_title ? u->name_title : "NAME", 1);
+    oled(x + 30, y + 28, w - 60, 30);
     const char *t = u->name_text ? u->name_text : "";
-    int tw = dr_text(x + 36, y + 33, t, 2, INKC, 1.f);
-    if (fmod(u->t, 1.0) < 0.6) dr_blend(x + 38 + (t[0] ? tw : 0), y + 32, 2, 16, INKC, 0.9f);
-    int kw = 36, kh = 26, gap = 4, kx0 = (SCR_W - (KB_COLS * kw + (KB_COLS - 1) * gap)) / 2, ky0 = y + 64;
+    int tw = dr_text(x + 40, y + 35, t, 2, OLED, 1.f);
+    if (fmod(u->t, 1.0) < 0.6) dr_blend(x + 42 + (t[0] ? tw : 0), y + 33, 2, 18, OLED, 0.9f);
+    int kw = 36, kh = 26, gap = 4, kx0 = (SCR_W - (KB_COLS * kw + (KB_COLS - 1) * gap)) / 2, ky0 = y + 72;
     for (int r = 0; r < 4; r++)
         for (int c = 0; c < KB_COLS; c++) {
             int kx = kx0 + c * (kw + gap), ky = ky0 + r * (kh + gap), s = u->key_row == r && u->key_col == c;
-            dr_round(kx, ky, kw, kh, 4, s ? CREAM : BOX_D, 1.f);
-            dr_round_line(kx, ky, kw, kh, 4, s ? CREAM : BOX_L, 0.8f);
+            dr_round(kx + 1, ky + 2, kw, kh, 4, col(0, 0, 0), 0.5f);
+            dr_round(kx, ky, kw, kh, 4, s ? ORANGE : col(74, 76, 82), 1.f);
+            dr_blend(kx + 3, ky + 1, kw - 6, 1, col(255, 255, 255), 0.2f);
             char ch[2] = { KB_KEYS[r][c], 0 };
-            dr_text_c(kx + kw / 2, ky + 6, ch, 2, s ? INKC : CREAM, 1.f);
+            dr_text_c(kx + kw / 2, ky + 6, ch, 2, s ? col(20, 14, 8) : SILK, 1.f);
         }
     static const char *BIG[3] = { "SPACE", "DELETE", "DONE" };
     static const int SPAN[3][2] = { { 0, 4 }, { 4, 3 }, { 7, 3 } };
     for (int g = 0; g < 3; g++) {
         int kx = kx0 + SPAN[g][0] * (kw + gap), ww = SPAN[g][1] * (kw + gap) - gap, ky = ky0 + 4 * (kh + gap);
         int s = u->key_row == 4 && kb_group(u->key_col) == g;
-        dr_round(kx, ky, ww, kh, 4, s ? (g == 2 ? LID : CREAM) : BOX_D, 1.f);
-        dr_round_line(kx, ky, ww, kh, 4, g == 2 ? LID : BOX_L, 0.9f);
-        dr_text_c(kx + ww / 2, ky + 9, BIG[g], 1, s ? INKC : CREAM, 1.f);
+        dr_round(kx + 1, ky + 2, ww, kh, 4, col(0, 0, 0), 0.5f);
+        dr_round(kx, ky, ww, kh, 4, s ? ORANGE : g == 2 ? col(70, 110, 80) : col(74, 76, 82), 1.f);
+        dr_text_c(kx + ww / 2, ky + 9, BIG[g], 1, s ? col(20, 14, 8) : SILK, 1.f);
     }
-    dr_text_c(SCR_W / 2, y + h - 16, "A TYPE   B DELETE   START DONE   Y CANCEL", 1, CREAM, 0.85f);
+    footer(u, NULL, "A TYPE   B DELETE   START DONE   Y CANCEL");
 }
 
-/* help: the angler's guide */
+/* ---------- the quick guide ---------- */
+
 static void guide(const UiState *u)
 {
-    dim_all(0.55f);
-    int x = 24, y = 14, w = SCR_W - 48, h = 356;
-    dr_round(x + 3, y + 4, w, h, 8, col(0, 0, 0), 0.4f);
-    dr_round(x, y, w, h, 8, PAPER, 1.f);
-    dr_round(x, y, w, 26, 8, BOX, 1.f);
-    dr_blend(x, y + 18, w, 8, BOX, 1.f);
-    dr_text_c(SCR_W / 2, y + 9, "ANGLER'S GUIDE", 1, CREAM, 1.f);
+    dim_case(0.7f);
+    const Style *st = &RS[UTIL];
+    int w = 488, h = 336, x = SCR_W / 2 - w / 2, y = 22;
+    big_module(x, y, w, h, st, "QUICK GUIDE", 1);
     static const char *L[][2] = {
-        { G_LEFT " " G_RIGHT, "CHOOSE A LURE ON THE LINE" },
-        { "A", "LURE MENU: SETTINGS / CHANGE / MOVE / ON-OFF / REMOVE" },
-        { "B", "LURE ON / OFF (TAILS RING OUT)" },
-        { G_DOWN, "ADJUST ITS SETTINGS" },
-        { "X", "TAP TEMPO, OR ITS ACTION (FREEZE, HOLD)" },
-        { "IN SETTINGS", G_UP G_DOWN " SETTING  " G_LEFT G_RIGHT " TURN  Y RESET  B BACK" },
+        { G_LEFT " " G_RIGHT, "CHOOSE A SLOT" },
+        { "A", "MENU: SETTINGS / CHANGE / MOVE / ON-OFF / REMOVE" },
+        { "B", "SWITCH THE MODULE ON / OFF (TAILS RING OUT)" },
+        { G_DOWN, "ADJUST ITS KNOBS" },
+        { "X", "TAP TEMPO, OR ITS BUTTON (FREEZE, HOLD...)" },
+        { "ADJUSTING", G_UP G_DOWN " KNOB  " G_LEFT G_RIGHT " TURN  Y RESET  B BACK" },
         { "MOVING", G_LEFT G_RIGHT " CARRY  A DROP  B PUT BACK" },
         { "L2 / R2", "INPUT TRIM" },
         { "START", "MUTE / UNMUTE" },
         { "SEL + L1/R1", "PREVIOUS / NEXT PATCH" },
-        { "SEL + X", "CATCH LOG: LOAD, SAVE + NAME, SURPRISE ME" },
+        { "SEL + X", "MEMORY: LOAD, SAVE + NAME, SURPRISE ME" },
         { "SEL + A", "SAVE OVER THIS PATCH (TWICE)" },
         { "SEL + L2/R2", "OUTPUT LEVEL" },
         { "SEL + B", "INPUT: AUTO/STEREO/LEFT/RIGHT/MONO" },
@@ -737,16 +618,16 @@ static void guide(const UiState *u)
     };
     int n = (int)(sizeof(L) / sizeof(L[0]));
     for (int i = 0; i < n; i++) {
-        dr_text(x + 14, y + 34 + i * 15, L[i][0], 1, RUST, 1.f);
-        dr_text(x + 120, y + 34 + i * 15, L[i][1], 1, INKC, 1.f);
+        dr_text(x + 16, y + 26 + i * 15, L[i][0], 1, ORANGE, 1.f);
+        dr_text(x + 118, y + 26 + i * 15, L[i][1], 1, SILK, 0.9f);
     }
-    int yy = y + 34 + n * 15 + 2;
-    dr_hline(x + 10, x + w - 11, yy, col(150, 130, 100), 0.6f);
+    int yy = y + 26 + n * 15 + 2;
+    dr_hline(x + 12, x + w - 13, yy, GREY, 0.5f);
     char buf[96];
     snprintf(buf, sizeof(buf), "INPUT   %.48s", u->a.in_ok ? u->a.in_name : "NOT FOUND");
-    dr_text(x + 14, yy + 8, buf, 1, INKC, 1.f);
-    snprintf(buf, sizeof(buf), "OUTPUT  %s  %.40s", u->a.out_ok ? u->a.out_label : "-", u->a.out_ok ? u->a.out_name : "NOT FOUND");
-    dr_text(x + 14, yy + 22, buf, 1, INKC, 1.f);
+    dr_text(x + 16, yy + 8, buf, 1, GREY, 1.f);
+    snprintf(buf, sizeof(buf), "OUTPUT  %s  %.40s", u->a.out_ok ? (u->line_out ? "LINE" : u->a.out_label) : "-", u->a.out_ok ? u->a.out_name : "NOT FOUND");
+    dr_text(x + 16, yy + 22, buf, 1, GREY, 1.f);
     OutChoice o[MAX_OUTS];
     int no = audio_outputs(o, MAX_OUTS);
     char all[96] = "";
@@ -756,65 +637,18 @@ static void guide(const UiState *u)
         strncat(all, one, sizeof(all) - strlen(all) - 1);
     }
     snprintf(buf, sizeof(buf), "FOUND: %.50s   DRIVER %s", all, u->a.driver);
-    dr_text(x + 14, yy + 36, buf, 1, col(120, 100, 80), 1.f);
-}
-
-/* ---------- loading screen ---------- */
-/* Dawn on the lake: the name over the water, and a bobber dropping onto it. */
-
-void screen_splash(uint32_t *fb, double t, const char *status, int brightness)
-{
-    float tt = (float)t, ph = (float)fmod(t / CYCLE_SECONDS, 1.0);   /* dawn, as the lake starts */
-    draw_lake(fb, ph, t);
-    draw_reeds_and_fireflies(ph, t);
-    Sky s = sky_at(ph);
-
-    /* the name */
-    for (int y = 34; y < 124; y++) dr_blend(0, y, SCR_W, 1, col(8, 10, 24), 0.28f * sinf(3.14159f * (float)(y - 34) / 90.f));
-    float tin = fminf(1.f, fmaxf(0.f, (tt - 0.15f) / 0.6f));
-    dr_text_c(SCR_W / 2 + 2, 62, "TACKLEBOX", 4, col(20, 14, 30), 0.45f * tin);
-    dr_text_c(SCR_W / 2, 60, "TACKLEBOX", 4, CREAM, tin);
-    dr_hline(SCR_W / 2 - 60, SCR_W / 2 + 60, 98, LID, 0.8f * tin);
-    dr_text_c(SCR_W / 2, 106, "AN EFFECTS BOX FOR SYNTHS", 1, col(250, 220, 190), 0.85f * tin);
-
-    /* the bobber: drops on its line, lands, settles, and the water rings */
-    float bx = SCR_W / 2.f, by = 200.f, land = 0.95f;
-    float y = by;
-    if (tt < land) { float u = fmaxf(0.f, (tt - 0.3f) / (land - 0.3f)); y = -40.f + (by + 40.f) * u * u; }
-    else y = by + 5.f * expf(-3.5f * (tt - land)) * sinf(11.f * (tt - land)) + 1.2f * sinf(tt * 1.6f);
-    Col line_c = col_mix(s.light, WHITE, 0.4f);
-    for (int k = 0; k < 24; k++) {   /* the line hangs from above with a little sag */
-        float a = (float)k / 24.f, b = (float)(k + 1) / 24.f;
-        dr_line(bx + 30.f * (1 - a) * (1 - a), -6.f + (y - 30.f) * a, bx + 30.f * (1 - b) * (1 - b), -6.f + (y - 30.f) * b, line_c, 0.55f, 1);
-    }
-    if (tt >= land)
-        for (int k = 0; k < 3; k++) {
-            float age = fmodf(tt - land + (float)k * 0.55f, 1.65f);
-            float r = 10.f + age * 42.f, a = (1.f - age / 1.65f) * 0.55f;
-            dr_ellipse_line(bx, by + 12.f, r, r * 0.24f, col_mix(s.light, WHITE, 0.3f), a);
-        }
-    if (tt >= land) dr_ellipse(bx, by + 12.f, 16, 3.5f, col(0, 0, 0), 0.18f);
-    dr_glow(bx, y, 26, HUES[CAT_REVERB], 0.25f);
-    lure_bobber(bx, y, HUES[CAT_REVERB], 1);
-
-    /* what it's doing */
-    if (status && status[0]) {
-        char buf[64];
-        int dots = (int)(tt * 3.f) % 4;
-        snprintf(buf, sizeof(buf), "%s%.*s", status, dots, "...");
-        dr_text(SCR_W / 2 - dr_text_w(status, 1) / 2, 336, buf, 1, CREAM, 0.8f);
-    }
-    if (tt < 0.5f) dim_all(1.f - tt / 0.5f);   /* fade in from black */
-    static const float BRIGHT[5] = { 0.75f, 0.9f, 1.f, 1.2f, 1.4f };
-    dr_brightness(BRIGHT[brightness < 0 ? 0 : brightness > 4 ? 4 : brightness]);
+    dr_text(x + 16, yy + 36, buf, 1, GREY, 0.7f);
 }
 
 /* ---------- frame ---------- */
 
 void screen_init(void)
 {
-    lake = malloc(sizeof(uint32_t) * SCR_W * SCR_H);
-    lake_ph = -1.f;
+    bg = malloc(sizeof(uint32_t) * SCR_W * SCR_H);
+    under = malloc(sizeof(uint32_t) * SCR_W * SCR_H);
+    if (!bg) return;
+    dr_target(bg);
+    draw_case();
 }
 
 static float fall(float shown, float now, float dt, float rate)
@@ -822,6 +656,19 @@ static float fall(float shown, float now, float dt, float rate)
     if (now > shown) return now;
     float v = shown * expf(-dt * rate);
     return v < now ? now : v;
+}
+
+static void finish(int brightness)
+{
+    static const float BRIGHT[5] = { 0.75f, 0.9f, 1.f, 1.2f, 1.4f };
+    dr_brightness(BRIGHT[brightness < 0 ? 0 : brightness > 4 ? 4 : brightness]);
+}
+
+static void start_frame(uint32_t *fb)
+{
+    dr_target(fb);
+    if (bg) memcpy(fb, bg, sizeof(uint32_t) * SCR_W * SCR_H);
+    else draw_case();
 }
 
 void screen_draw(uint32_t *fb, const UiState *u)
@@ -837,19 +684,92 @@ void screen_draw(uint32_t *fb, const UiState *u)
     clip_in_t -= dt;
     clip_out_t -= dt;
 
-    float ph = (float)fmod(u->t / CYCLE_SECONDS, 1.0);
-    draw_lake(fb, ph, u->t);
-    line_and_lures(u, ph);
-    draw_reeds_and_fireflies(ph, u->t);
-    header(u);
-    card(u);
-    footer(u);
-    if (u->mode == M_MENU) slot_menu(u);
-    if (u->mode == M_PICKER) tray(u);
-    else if (u->mode == M_PATCHES) catch_log(u);
-    else if (u->mode == M_NAME) naming(u);
-    else if (u->help) guide(u);
+    int overlay = u->mode == M_SETTINGS || u->mode == M_PATCHES || u->mode == M_NAME;
+    static int last_mode = -1;
+    static double under_t = -10;
+    if (overlay && under) {
+        /* the case behind barely changes: draw it (dimmed) twice a second, not every frame */
+        if (u->mode != last_mode || u->t - under_t > 0.5 || u->t < under_t) {
+            start_frame(under);
+            rack_row(u);
+            dim_case(0.6f);
+            under_t = u->t;
+        }
+        dr_target(fb);
+        memcpy(fb, under, sizeof(uint32_t) * SCR_W * SCR_H);
+    } else start_frame(fb);
+    last_mode = u->mode;
+    if (u->mode == M_PICKER) {
+        picker(u);
+        header(u);
+    } else {
+        if (!overlay || !under) { rack_row(u); if (overlay) dim_case(0.6f); }
+        header(u);
+        if (u->mode == M_SETTINGS) settings(u);
+        else if (u->mode == M_PATCHES) memory(u);
+        else if (u->mode == M_NAME) naming(u);
+        else {
+            const FxDef *d = engine_fx(u->sel_slot);
+            char desc[96] = "", kb[96] = "";
+            if (u->mode == M_MOVE) {
+                snprintf(desc, sizeof(desc), "MOVING %s", d ? d->name : "");
+                snprintf(kb, sizeof(kb), G_LEFT G_RIGHT " CARRY IT   A DROP HERE   B PUT IT BACK");
+            } else if (u->mode == M_MENU) {
+                snprintf(desc, sizeof(desc), "%s", d ? d->about : "");
+                snprintf(kb, sizeof(kb), G_UP G_DOWN " CHOOSE   A OK   B BACK");
+            } else if (!d) {
+                snprintf(desc, sizeof(desc), "SLOT %d IS EMPTY", u->sel_slot + 1);
+                snprintf(kb, sizeof(kb), G_LEFT G_RIGHT " SLOT   A ADD A MODULE   HOLD SELECT: GUIDE");
+            } else {
+                snprintf(desc, sizeof(desc), "%s  -  %s", d->name, d->about);
+                const char *a = d->action ? d->action : d->tap_param >= 0 ? "TAP" : NULL;
+                char xs[24] = "";
+                if (a) snprintf(xs, sizeof(xs), "   X %s", a);
+                snprintf(kb, sizeof(kb), G_LEFT G_RIGHT " SLOT   A MENU   B ON/OFF   " G_DOWN " ADJUST%s", xs);
+            }
+            footer(u, desc, kb);
+            if (u->mode == M_MENU) slot_menu(u);
+        }
+    }
+    if (u->help) guide(u);
+    finish(u->brightness);
+}
 
-    static const float BRIGHT[5] = { 0.75f, 0.9f, 1.f, 1.2f, 1.4f };
-    dr_brightness(BRIGHT[u->brightness < 0 ? 0 : u->brightness > 4 ? 4 : u->brightness]);
+/* ---------- loading screen ---------- */
+/* The case in the dark; one by one the power lights come on. */
+
+void screen_splash(uint32_t *fb, double t, const char *status, int brightness)
+{
+    float tt = (float)t;
+    start_frame(fb);
+    int px = X0 + 180, pw = 120;
+    for (int i = 0; i < 8; i++) {
+        int x = X0 + i * 60, w = 60;
+        if (x + w > px && x < px + pw) continue;
+        blank_module(x, MOD_Y, w, MOD_H, 0, 0);
+        float on = fminf(1.f, fmaxf(0.f, (tt - 0.25f - 0.12f * (float)i) * 5.f));
+        led((float)(x + w / 2), (float)(MOD_Y + 30), i % 3 == 0 ? GREEN : i % 3 == 1 ? AMBER : RED, on);
+    }
+    const Style *st = &RS[UTIL];
+    faceplate(px, MOD_Y, pw, MOD_H, st);
+    screw((float)px + 7, (float)MOD_Y - 6);
+    screw((float)(px + pw - 8), (float)(MOD_Y + MOD_H + 6));
+    float tin = fminf(1.f, fmaxf(0.f, (tt - 0.1f) / 0.5f));
+    dr_text_c(px + pw / 2, MOD_Y + 84, "RACK", 4, SILK, tin);
+    dr_blend(px + pw / 2 - 22, MOD_Y + 118, 44, 2, ORANGE, tin);
+    dr_text_c(px + pw / 2, MOD_Y + 128, "EFFECTS FOR", 1, GREY, tin);
+    dr_text_c(px + pw / 2, MOD_Y + 140, "SYNTHESIZERS", 1, GREY, tin);
+    float pw_on = fminf(1.f, fmaxf(0.f, (tt - 0.2f) * 4.f));
+    led((float)(px + pw / 2), (float)(MOD_Y + 186), RED, pw_on);
+    dr_text_c(px + pw / 2, MOD_Y + 196, "POWER", 1, GREY, 0.8f);
+    jack((float)(px + 30), (float)(MOD_Y + MOD_H - 20));
+    jack((float)(px + pw - 30), (float)(MOD_Y + MOD_H - 20));
+    if (status && status[0]) {
+        char buf[64];
+        int dots = (int)(tt * 3.f) % 4;
+        snprintf(buf, sizeof(buf), "%s%.*s", status, dots, "...");
+        dr_text(SCR_W / 2 - dr_text_w(status, 1) / 2, 350, buf, 1, SILK, 0.8f);
+    }
+    if (tt < 0.4f) dr_blend(0, 0, SCR_W, SCR_H, col(0, 0, 0), 1.f - tt / 0.4f);
+    finish(brightness);
 }
