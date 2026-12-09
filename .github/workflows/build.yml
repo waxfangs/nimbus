@@ -67,3 +67,23 @@ jobs:
           name: rack-pi-image
           path: rack-pi.img.xz
           compression-level: 0
+
+  build-trimui:
+    runs-on: ubuntu-latest
+    needs: test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm64
+      - name: Build for the stock TrimUI system (Brick Pro)
+        run: sh trimui/build-docker.sh
+      - name: Check which system libraries it needs
+        run: |
+          docker run --rm --platform linux/arm64 -v "$PWD":/src debian:bullseye sh -c \
+            "apt-get update -qq && apt-get install -y -qq binutils >/dev/null; objdump -T /src/dist-trimui/Apps/RACK/rack 2>/dev/null | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1; \
+             objdump -p /src/dist-trimui/Apps/RACK/rack | grep NEEDED" || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rack-trimui-stock
+          path: dist-trimui

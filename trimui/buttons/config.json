@@ -1,0 +1,6 @@
+{
+    "label": "RACK BUTTONS",
+    "icon": "icon.png",
+    "launch": "launch.sh",
+    "description": "Set up RACK's buttons again"
+}

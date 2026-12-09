@@ -19,8 +19,9 @@
 #include "volmon.h"
 #include "view.h"
 #include "platform.h"
+#include "warp.h"
 
-#define VERSION "2.9"
+#define VERSION "3.0"
 
 enum { B_UP, B_DOWN, B_LEFT, B_RIGHT, B_A, B_B, B_X, B_Y,
        B_L1, B_R1, B_L2, B_R2, B_START, B_SELECT, B_MENU, B_COUNT };
@@ -32,6 +33,24 @@ static int held[B_COUNT];
 static int nintendo_labels = 1;
 static int raw_btn[B_COUNT];
 static int raw_l2_axis = 2, raw_r2_axis = 5;
+
+/* the sticks (Brick Pro, Xbox pads): the left one moves like the D-pad, the right one is WARP */
+static float stick_lx, stick_ly, stick_rx, stick_ry;   /* -1..1, right and down positive */
+static int stick_dir = -1;                              /* the direction the left stick is holding */
+static int warp_held;                                   /* latched by clicking the right stick */
+static float warp_x, warp_y;
+static double warp_seen_t = -10;
+
+/* A pad SDL doesn't know (the stock TrimUI system): taught once by the button
+ * setup, kept in pad.cfg. Each control is a button, a hat direction or an axis. */
+enum { SRC_NONE, SRC_BTN, SRC_HAT, SRC_AXIS };
+typedef struct { int type, idx, val, base; } Src;
+enum { P_LX = B_COUNT, P_LY, P_RX, P_RY, P_R3, P_COUNT };
+static const char *PNAME[P_COUNT] = { "up","down","left","right","a","b","x","y",
+                                      "l1","r1","l2","r2","start","select","menu",
+                                      "lx","ly","rx","ry","r3" };
+static Src pmap[P_COUNT];
+static int pad_learned, learn_force;
 static AudioConfig acfg = { 48000, 512, "auto", "auto" };
 static char audio_driver[32] = "auto";
 
@@ -121,6 +140,7 @@ static void load_config(void)
         else if (!strcmp(k, "output_device")) snprintf(acfg.out_dev, sizeof(acfg.out_dev), "%s", v);
         else if (!strcmp(k, "view_idle_minutes")) view_idle_minutes = atoi(v) < 0 ? 0 : atoi(v);
         else if (!strcmp(k, "volume_popup")) volume_popup = atoi(v) != 0;
+        else if (!strcmp(k, "learn_pad")) learn_force = atoi(v) != 0;
         else if (!strcmp(k, "audio_driver")) snprintf(audio_driver, sizeof(audio_driver), "%s", v);
         else if (!strncmp(k, "raw_", 4))
             for (int i = 0; i < B_COUNT; i++) if (!strcmp(k + 4, BNAME[i])) raw_btn[i] = atoi(v);
@@ -772,6 +792,212 @@ static void trigger(int b, int value)
     else if (value < 8000 && held[b]) release(b);
 }
 
+/* ---------- the sticks ---------- */
+
+static float deadzone(float v)
+{
+    const float dz = 0.18f;
+    float a = fabsf(v);
+    if (a < dz) return 0.f;
+    float o = (a - dz) / (1.f - dz);
+    return copysignf(o > 1.f ? 1.f : o, v);
+}
+
+/* Left stick: the strongest direction past 60% holds that D-pad button
+ * (so hold-to-repeat works the same); it lets go below 35%. */
+static void left_stick_tick(void)
+{
+    float ax = fabsf(stick_lx), ay = fabsf(stick_ly);
+    int cand = -1;
+    if (ax > 0.6f || ay > 0.6f) cand = ax > ay ? (stick_lx < 0 ? B_LEFT : B_RIGHT) : (stick_ly < 0 ? B_UP : B_DOWN);
+    int want = cand;
+    if (stick_dir >= 0 && cand < 0) {
+        float v = stick_dir == B_LEFT || stick_dir == B_RIGHT ? ax : ay;
+        int same_side = stick_dir == B_LEFT ? stick_lx < 0 : stick_dir == B_RIGHT ? stick_lx > 0 :
+                        stick_dir == B_UP ? stick_ly < 0 : stick_ly > 0;
+        if (v > 0.35f && same_side) want = stick_dir;
+    }
+    if (want == stick_dir) return;
+    if (stick_dir >= 0) release(stick_dir);
+    stick_dir = want;
+    if (want >= 0) press(want);
+}
+
+/* Right stick: WARP. Clicking it holds the warp where it is. */
+static void warp_click(void)
+{
+    last_input_t = clock_now();
+    if (warp_held) { warp_held = 0; say("WARP LET GO"); }
+    else if (fabsf(warp_x) > 0.05f || fabsf(warp_y) > 0.05f) { warp_held = 1; say("WARP HELD - CLICK THE STICK AGAIN TO LET GO"); }
+    else say("WARP: PUSH THE RIGHT STICK. CLICK IT TO HOLD");
+}
+
+static float warp_tick(double now)
+{
+    float wx = deadzone(stick_rx), wy = -deadzone(stick_ry);   /* up = wash, down = dark */
+    if (fabsf(wx) > 0.01f || fabsf(wy) > 0.01f) last_input_t = now;
+    if (!warp_held) { warp_x = wx; warp_y = wy; }
+    warp_set(warp_x, warp_y);
+    if (warp_held || fabsf(warp_x) > 0.02f || fabsf(warp_y) > 0.02f || warp_busy()) warp_seen_t = now;
+    double age = now - warp_seen_t;
+    return age < 0.4 ? 1.f : age < 0.9 ? (float)((0.9 - age) / 0.5) : 0.f;
+}
+
+/* ---------- a pad SDL doesn't know: pad.cfg ---------- */
+
+static void load_pad(void)
+{
+    FILE *f = fopen("pad.cfg", "r");
+    if (!f) return;
+    char line[128];
+    int n = 0;
+    while (fgets(line, sizeof(line), f)) {
+        char name[16], type[8];
+        int idx, val, base = 0;
+        if (line[0] == '#' || sscanf(line, "%15s %7s %d %d %d", name, type, &idx, &val, &base) < 4) continue;
+        for (int p = 0; p < P_COUNT; p++) {
+            if (strcmp(name, PNAME[p])) continue;
+            pmap[p].type = !strcmp(type, "btn") ? SRC_BTN : !strcmp(type, "hat") ? SRC_HAT : !strcmp(type, "axis") ? SRC_AXIS : SRC_NONE;
+            pmap[p].idx = idx; pmap[p].val = val; pmap[p].base = base;
+            n++;
+        }
+    }
+    fclose(f);
+    pad_learned = n > 0;
+    nlog("pad.cfg: %d controls", n);
+}
+
+static void save_pad(void)
+{
+    FILE *f = fopen("pad.cfg.tmp", "w");
+    if (!f) return;
+    fprintf(f, "# RACK's button setup for this pad. Delete this file (or use RACK BUTTONS) to set it up again.\n");
+    static const char *T[] = { "none", "btn", "hat", "axis" };
+    for (int p = 0; p < P_COUNT; p++)
+        if (pmap[p].type != SRC_NONE) fprintf(f, "%s %s %d %d %d\n", PNAME[p], T[pmap[p].type], pmap[p].idx, pmap[p].val, pmap[p].base);
+    fclose(f);
+    rename("pad.cfg.tmp", "pad.cfg");
+}
+
+/* events from a pad set up in pad.cfg */
+static void pad_raw_event(const SDL_Event *e)
+{
+    for (int p = 0; p < P_COUNT; p++) {
+        const Src *m = &pmap[p];
+        if (e->type == SDL_JOYBUTTONDOWN || e->type == SDL_JOYBUTTONUP) {
+            if (m->type != SRC_BTN || m->idx != e->jbutton.button) continue;
+            int down = e->type == SDL_JOYBUTTONDOWN;
+            if (p == P_R3) { if (down) warp_click(); }
+            else if (p < B_COUNT) { if (down) press(p); else release(p); }
+        } else if (e->type == SDL_JOYHATMOTION) {
+            if (m->type != SRC_HAT || m->idx != e->jhat.hat || p >= B_COUNT) continue;
+            int on = (e->jhat.value & m->val) != 0;
+            if (on && !held[p]) press(p);
+            else if (!on && held[p]) release(p);
+        } else if (e->type == SDL_JOYAXISMOTION) {
+            if (m->type != SRC_AXIS || m->idx != e->jaxis.axis) continue;
+            float v = (float)(e->jaxis.value - m->base) * (float)m->val / 32767.f;
+            if (v > 1.f) v = 1.f;
+            if (v < -1.f) v = -1.f;
+            if (p == P_LX) stick_lx = v;
+            else if (p == P_LY) stick_ly = v;
+            else if (p == P_RX) stick_rx = v;
+            else if (p == P_RY) stick_ry = v;
+            else if (p < B_COUNT) {
+                if (v > 0.5f && !held[p]) press(p);
+                else if (v < 0.25f && held[p]) release(p);
+            }
+        }
+    }
+}
+
+static void present(void);
+static uint32_t *g_fb;
+
+/* The button setup: one prompt at a time, for a pad SDL doesn't know.
+ * Returns 1 when done (pad.cfg written), 0 if it was left. */
+static int learn_pad(SDL_Joystick *joy)
+{
+    enum { K_ANY, K_BTN, K_AXIS };
+    static const struct { int p; const char *prompt; int optional, kind; } ST[] = {
+        { B_UP, "PRESS UP", 0, K_ANY }, { B_DOWN, "PRESS DOWN", 0, K_ANY },
+        { B_LEFT, "PRESS LEFT", 0, K_ANY }, { B_RIGHT, "PRESS RIGHT", 0, K_ANY },
+        { B_A, "PRESS A", 0, K_ANY }, { B_B, "PRESS B", 0, K_ANY }, { B_X, "PRESS X", 0, K_ANY }, { B_Y, "PRESS Y", 0, K_ANY },
+        { B_L1, "PRESS L1", 0, K_ANY }, { B_R1, "PRESS R1", 0, K_ANY },
+        { B_L2, "PRESS L2", 1, K_ANY }, { B_R2, "PRESS R2", 1, K_ANY },
+        { B_SELECT, "PRESS SELECT", 0, K_ANY }, { B_START, "PRESS START", 0, K_ANY }, { B_MENU, "PRESS MENU", 1, K_BTN },
+        { P_LX, "LEFT STICK: PUSH RIGHT", 1, K_AXIS }, { P_LY, "LEFT STICK: PUSH DOWN", 1, K_AXIS },
+        { P_RX, "RIGHT STICK: PUSH RIGHT", 1, K_AXIS }, { P_RY, "RIGHT STICK: PUSH DOWN", 1, K_AXIS },
+        { P_R3, "CLICK THE RIGHT STICK", 1, K_BTN },
+    };
+    const int total = (int)(sizeof(ST) / sizeof(ST[0]));
+    int nax = SDL_JoystickNumAxes(joy);
+    if (nax > 16) nax = 16;
+    int base[16] = { 0 };
+    SDL_JoystickUpdate();
+    for (int i = 0; i < nax; i++) {
+        Sint16 v0;
+        base[i] = SDL_JoystickGetAxisInitialState(joy, i, &v0) ? v0 : SDL_JoystickGetAxis(joy, i);
+    }
+    nlog("button setup: %s, %d buttons, %d hats, %d axes", SDL_JoystickName(joy), SDL_JoystickNumButtons(joy), SDL_JoystickNumHats(joy), nax);
+    Src got[P_COUNT];
+    memset(got, 0, sizeof(got));
+    for (int k = 0; k < total; k++) {
+        double t0 = clock_now(), note_until = 0;
+        Src cand = { SRC_NONE, 0, 0, 0 };
+        int captured = 0;
+        while (running) {
+            SDL_Event e;
+            while (SDL_PollEvent(&e)) {
+                if (e.type == SDL_QUIT || (e.type == SDL_KEYDOWN && e.key.keysym.sym == SDLK_ESCAPE)) return 0;
+                if (captured) {   /* wait for it to come back to rest */
+                    if ((cand.type == SRC_BTN && e.type == SDL_JOYBUTTONUP && e.jbutton.button == cand.idx) ||
+                        (cand.type == SRC_HAT && e.type == SDL_JOYHATMOTION && e.jhat.hat == cand.idx && !(e.jhat.value & cand.val)) ||
+                        (cand.type == SRC_AXIS && e.type == SDL_JOYAXISMOTION && e.jaxis.axis == cand.idx &&
+                         abs(e.jaxis.value - cand.base) < 8000))
+                        captured = 2;
+                    continue;
+                }
+                Src c = { SRC_NONE, 0, 0, 0 };
+                if (e.type == SDL_JOYBUTTONDOWN && ST[k].kind != K_AXIS) { c.type = SRC_BTN; c.idx = e.jbutton.button; }
+                else if (e.type == SDL_JOYHATMOTION && ST[k].kind == K_ANY) {
+                    int v = e.jhat.value;
+                    if (v && !(v & (v - 1))) { c.type = SRC_HAT; c.idx = e.jhat.hat; c.val = v; }
+                } else if (e.type == SDL_JOYAXISMOTION && ST[k].kind != K_BTN && e.jaxis.axis < nax) {
+                    int d = e.jaxis.value - base[e.jaxis.axis];
+                    if (abs(d) > 20000) { c.type = SRC_AXIS; c.idx = e.jaxis.axis; c.val = d > 0 ? 1 : -1; c.base = base[e.jaxis.axis]; }
+                }
+                if (c.type == SRC_NONE) continue;
+                int taken = 0;
+                for (int j = 0; j < P_COUNT; j++) {
+                    if (got[j].type != c.type || got[j].idx != c.idx) continue;
+                    if (c.type == SRC_AXIS && j < B_COUNT && ST[k].p < B_COUNT && got[j].val != c.val) continue;   /* the other half of an axis */
+                    if (c.type == SRC_HAT && got[j].val != c.val) continue;
+                    taken = 1;
+                }
+                if (taken) { note_until = clock_now() + 1.2; continue; }
+                cand = c;
+                captured = 1;
+                got[ST[k].p] = c;
+                nlog("  %s = %d %d %d %d", PNAME[ST[k].p], c.type, c.idx, c.val, c.base);
+            }
+            double el = clock_now() - t0;
+            if (captured == 2) break;
+            if (!captured && ST[k].optional && el > 7.0) { nlog("  %s skipped", PNAME[ST[k].p]); break; }
+            int skip_in = !captured && ST[k].optional ? (int)ceil(7.0 - el) : 0;
+            screen_learn(g_fb, ST[k].prompt, k + 1, total, skip_in,
+                         clock_now() < note_until ? "THAT ONE'S ALREADY SET - TRY THE NEXT ONE" : captured ? "GOT IT - NOW LET GO" : "");
+            present();
+            SDL_Delay(33);
+        }
+        if (!running) return 0;
+    }
+    memcpy(pmap, got, sizeof(pmap));
+    pad_learned = 1;
+    save_pad();
+    return 1;
+}
+
 /* ---------- loading screen ---------- */
 
 static SDL_Renderer *g_ren;
@@ -872,11 +1098,16 @@ int main(int argc, char **argv)
 
     SDL_GameController *pad = NULL;
     SDL_Joystick *joy = NULL;
-    nlog("joysticks: %d", SDL_NumJoysticks());
+    const char *plat = getenv("RACK_PLATFORM");
+    int stock = plat && !strcmp(plat, "trimui-stock");   /* the stock TrimUI system (Brick Pro) */
+    if (getenv("RACK_LEARN_PAD")) learn_force = 1;        /* RACK BUTTONS: set the buttons up again */
+    if (!learn_force) load_pad();
+    int use_raw = pad_learned || learn_force;
+    nlog("joysticks: %d%s", SDL_NumJoysticks(), use_raw ? " (using the button setup)" : "");
     for (int i = 0; i < SDL_NumJoysticks(); i++) {
         nlog("  %d: %s (mapped: %s)", i, SDL_JoystickNameForIndex(i), SDL_IsGameController(i) ? "yes" : "no");
         if (!pad && !joy) {
-            if (SDL_IsGameController(i)) pad = SDL_GameControllerOpen(i);
+            if (!use_raw && SDL_IsGameController(i)) pad = SDL_GameControllerOpen(i);
             else joy = SDL_JoystickOpen(i);
         }
     }
@@ -902,6 +1133,11 @@ int main(int argc, char **argv)
         if (spent < 0.033) SDL_Delay((Uint32)((0.033 - spent) * 1000));
     }
     { SDL_Event e; while (SDL_PollEvent(&e)) if (e.type == SDL_QUIT) running = 0; }   /* the skip press isn't a command */
+    /* a pad SDL doesn't know: set its buttons up once (or again, from RACK BUTTONS) */
+    if (running && joy && !pad && (learn_force || (!pad_learned && stock))) {
+        if (learn_pad(joy)) { say("BUTTONS SAVED. HOLD SELECT FOR THE GUIDE"); toast_t = 4.f; }
+        SDL_Event e; while (SDL_PollEvent(&e)) if (e.type == SDL_QUIT) running = 0;
+    }
     {
         if (patch_moved(cur_patch) >= 0) cur_patch = patch_moved(cur_patch);   /* you were on a patch of yours that moved */
         const Patch *p = patch_get(cur_patch);
@@ -928,15 +1164,23 @@ int main(int argc, char **argv)
             case SDL_QUIT: running = 0; break;
             case SDL_KEYDOWN: if (!e.key.repeat) press(key_to_btn(e.key.keysym.sym)); break;
             case SDL_KEYUP: release(key_to_btn(e.key.keysym.sym)); break;
-            case SDL_CONTROLLERBUTTONDOWN: press(cbutton_to_btn(e.cbutton.button)); break;
+            case SDL_CONTROLLERBUTTONDOWN:
+                if (e.cbutton.button == SDL_CONTROLLER_BUTTON_RIGHTSTICK) warp_click();
+                else press(cbutton_to_btn(e.cbutton.button));
+                break;
             case SDL_CONTROLLERBUTTONUP: release(cbutton_to_btn(e.cbutton.button)); break;
             case SDL_CONTROLLERAXISMOTION:
                 if (e.caxis.axis == SDL_CONTROLLER_AXIS_TRIGGERLEFT) trigger(B_L2, e.caxis.value);
                 if (e.caxis.axis == SDL_CONTROLLER_AXIS_TRIGGERRIGHT) trigger(B_R2, e.caxis.value);
+                if (e.caxis.axis == SDL_CONTROLLER_AXIS_LEFTX) stick_lx = e.caxis.value / 32767.f;
+                if (e.caxis.axis == SDL_CONTROLLER_AXIS_LEFTY) stick_ly = e.caxis.value / 32767.f;
+                if (e.caxis.axis == SDL_CONTROLLER_AXIS_RIGHTX) stick_rx = e.caxis.value / 32767.f;
+                if (e.caxis.axis == SDL_CONTROLLER_AXIS_RIGHTY) stick_ry = e.caxis.value / 32767.f;
                 break;
             case SDL_JOYBUTTONDOWN:
             case SDL_JOYBUTTONUP:
                 if (pad) break;
+                if (pad_learned) { pad_raw_event(&e); break; }
                 if (e.type == SDL_JOYBUTTONDOWN) nlog("raw button %d down", e.jbutton.button);
                 for (int b = 0; b < B_COUNT; b++)
                     if (raw_btn[b] == e.jbutton.button) {
@@ -945,6 +1189,7 @@ int main(int argc, char **argv)
                 break;
             case SDL_JOYHATMOTION:
                 if (pad) break;
+                if (pad_learned) { pad_raw_event(&e); break; }
                 {
                     Uint8 v = e.jhat.value;
                     int want[4] = { !!(v & SDL_HAT_UP), !!(v & SDL_HAT_DOWN), !!(v & SDL_HAT_LEFT), !!(v & SDL_HAT_RIGHT) };
@@ -956,11 +1201,15 @@ int main(int argc, char **argv)
                 break;
             case SDL_JOYAXISMOTION:
                 if (pad) break;
+                if (pad_learned) { pad_raw_event(&e); break; }
                 if (e.jaxis.axis == raw_l2_axis) trigger(B_L2, e.jaxis.value);
                 if (e.jaxis.axis == raw_r2_axis) trigger(B_R2, e.jaxis.value);
                 break;
+            case SDL_JOYDEVICEADDED:
+                if (!pad && !joy && pad_learned) joy = SDL_JoystickOpen(e.jdevice.which);
+                break;
             case SDL_CONTROLLERDEVICEADDED:
-                if (!pad) { pad = SDL_GameControllerOpen(e.cdevice.which); if (pad && joy) { SDL_JoystickClose(joy); joy = NULL; } }
+                if (!pad && !pad_learned) { pad = SDL_GameControllerOpen(e.cdevice.which); if (pad && joy) { SDL_JoystickClose(joy); joy = NULL; } }
                 break;
             case SDL_AUDIODEVICEADDED:
             case SDL_AUDIODEVICEREMOVED:
@@ -973,6 +1222,8 @@ int main(int argc, char **argv)
         last = now;
         if (toast_t > 0) toast_t -= (float)dt;
         repeat_tick(now);
+        left_stick_tick();
+        float warp_a = warp_tick(now);
         audio_poll(now);
         if (held[B_SELECT] && !select_used && select_down_t >= 0 && now - select_down_t > 0.6 && mode != M_PICKER && mode != M_PATCHES && mode != M_NAME) help_on = 1;
         if (now >= battery_next) { battery_read(&battery, &charging); battery_next = now + 15.0; }
@@ -1063,6 +1314,7 @@ int main(int argc, char **argv)
             float va = age < 0.12 ? (float)(age / 0.12) : age < 1.6 ? 1.f : age < 2.0 ? (float)((2.0 - age) / 0.4) : 0.f;
             screen_volume(fb, vpct, vmute, va);
         }
+        screen_warp(fb, warp_x, warp_y, warp_speed(), warp_held, warp_a);
         SDL_UpdateTexture(tex, NULL, fb, SCR_W * 4);
         show_frame(ren, tex);
 

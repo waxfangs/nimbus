@@ -58,6 +58,11 @@ Everything works as on the Brick; the buttons line up like this:
 
 Hold View (Select) for the quick guide, as on the Brick.
 
+The sticks: the left one moves around like the D-pad. The right one is WARP,
+like a Kaoss pad over the whole sound: left slows it down like a tape, right
+speeds it up, up smears it into a wash, down darkens it; let go and it glides
+back. Click the right stick to hold the warp where it is.
+
 
 POWERING OFF
 ------------

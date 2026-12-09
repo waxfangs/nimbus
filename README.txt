@@ -105,6 +105,15 @@ Select + Up / Down  screen brightness (also the Menu button)
 Select (hold)       show the controls, and what's connected
 Select + Start      quit
 
+STICKS AND WARP (Brick Pro, or any pad with two sticks)
+Left stick         moves like the D-pad (hold to keep moving)
+Right stick        WARP, like a Kaoss pad over the whole sound:
+                   left slows it down like a tape winding down, right
+                   speeds it up, up smears it into a wash, down darkens it.
+                   Let go and it glides back to normal.
+Click right stick  hold the warp where it is; click again to let go
+While you warp, a small pad at the top right shows the stick and the speed.
+
 VIEW
 Press R1 in the rack to tab over to VIEW: thirteen geometric pictures that
 move with what you play. L1 (or B) tabs back to the rack. The sound keeps

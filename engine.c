@@ -4,6 +4,7 @@
 #include <time.h>
 #include "engine.h"
 #include "dsp.h"
+#include "warp.h"
 
 #define BLK 256
 
@@ -64,6 +65,7 @@ void engine_init(float sample_rate)
     sr = sample_rate;
     memset(slot, 0, sizeof(slot));
     for (int i = 0; i < NSLOTS; i++) slot[i].w = 1.f;
+    warp_init(sample_rate);
 }
 
 void engine_shutdown(void)
@@ -173,6 +175,9 @@ static void process_block(float *l, float *r, int n)
 
     for (int k = 0; k < NSLOTS; k++)
         if (slot[k].def && slot[k].st) run_slot(&slot[k], l, r, n);
+
+    /* WARP: the right stick, over the whole chain */
+    warp_process(l, r, n);
 
     /* output: swap gate, mute, level, then a soft limiter that only acts above -2 dB */
     float lg = level_g, ol = 0, orr = 0;

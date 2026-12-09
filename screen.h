@@ -51,5 +51,9 @@ void screen_volume(uint32_t *fb, int pct, int muted, float a);
 /* the loading screen: t = seconds since launch, status = what it is doing */
 void screen_splash(uint32_t *fb, double t, const char *status, int brightness);
 Col  screen_hue(int category);
+/* WARP's XY pad (top right): x,y -1..1, the tape speed, held = latched; a = 0..1 */
+void screen_warp(uint32_t *fb, float x, float y, float speed, int held, float a);
+/* the button setup for a pad RACK doesn't know: skip_in > 0 shows the countdown for an optional step */
+void screen_learn(uint32_t *fb, const char *prompt, int step, int total, int skip_in, const char *note);
 
 #endif

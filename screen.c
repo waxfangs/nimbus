@@ -1162,3 +1162,63 @@ void screen_volume(uint32_t *fb, int pct, int muted, float a)
     else snprintf(b, sizeof(b), "%d", pct);
     dr_text_r(x + w - 14, y + h / 2 - 3, b, 1, white, a);
 }
+
+/* ---------- WARP: the right stick's little XY pad ---------- */
+
+void screen_warp(uint32_t *fb, float x, float y, float speed, int held, float a)
+{
+    if (a <= 0.01f) return;
+    dr_target(fb);
+    const Col VFD = { 255, 190, 110 }, white = col(240, 240, 244);
+    const int w = 96, h = 112, px = SCR_W - w - 10, py = 40;
+    dr_round(px, py, w, h, 9, col(14, 14, 16), 0.88f * a);
+    dr_round_line(px, py, w, h, 9, held ? AMBER : col(90, 90, 98), (held ? 0.9f : 0.6f) * a);
+    dr_text(px + 8, py + 6, "WARP", 1, white, 0.9f * a);
+    if (held) dr_text_r(px + w - 8, py + 6, "HOLD", 1, AMBER, a);
+    /* the pad */
+    const int s = 72, sx = px + (w - s) / 2, sy = py + 18;
+    dr_round(sx, sy, s, s, 4, col(30, 30, 34), a);
+    for (int k = 1; k < 4; k++) {
+        dr_hline(sx + 2, sx + s - 3, sy + k * s / 4, col(70, 70, 78), (k == 2 ? 0.7f : 0.3f) * a);
+        dr_vline(sx + k * s / 4, sy + 2, sy + s - 3, col(70, 70, 78), (k == 2 ? 0.7f : 0.3f) * a);
+    }
+    float cx = (float)sx + s / 2.f + x * (s / 2.f - 5.f), cy = (float)sy + s / 2.f - y * (s / 2.f - 5.f);
+    dr_line((float)sx + s / 2.f, (float)sy + s / 2.f, cx, cy, VFD, 0.35f * a, 1.f);
+    dr_glow(cx, cy, 11.f, VFD, 0.55f * a);
+    dr_disc(cx, cy, 4.f, held ? AMBER : VFD, a);
+    /* what it's doing */
+    char b[16];
+    snprintf(b, sizeof(b), "%.2fX", speed);
+    dr_text(px + 8, py + h - 16, b, 1, fabsf(speed - 1.f) > 0.01f ? VFD : GREY, a);
+    const char *t = y > 0.05f ? "WASH" : y < -0.05f ? "DARK" : "";
+    if (*t) dr_text_r(px + w - 8, py + h - 16, t, 1, VFD, a);
+}
+
+/* ---------- teaching RACK the buttons (a pad it doesn't know) ---------- */
+
+void screen_learn(uint32_t *fb, const char *prompt, int step, int total, int skip_in, const char *note)
+{
+    dr_target(fb);
+    dr_blend(0, 0, SCR_W, SCR_H, col(10, 10, 12), 1.f);
+    const Style *st = &RS[UTIL];
+    int w = 420, h = 220, x = SCR_W / 2 - w / 2, y = SCR_H / 2 - h / 2;
+    big_module(x, y, w, h, st, "BUTTON SETUP", 1);
+    dr_text_c(SCR_W / 2, y + 40, "RACK DOESN'T KNOW THIS PAD YET. ONE AT A TIME:", 1, SILK, 0.85f);
+    int ps = dr_text_w(prompt, 3) > w - 40 ? 2 : 3;
+    glow_text(SCR_W / 2 - dr_text_w(prompt, ps) / 2, y + 86 - ps * 3, prompt, ps, ORANGE, 1.f);
+    dr_text_c(SCR_W / 2, y + 86 - ps * 3, prompt, ps, ORANGE, 1.f);
+    char b[48];
+    snprintf(b, sizeof(b), "%d OF %d", step, total);
+    dr_text_c(SCR_W / 2, y + 128, b, 1, GREY, 1.f);
+    /* progress */
+    int bw = w - 80, bx = x + 40, by = y + 146;
+    dr_round(bx, by, bw, 6, 3, col(60, 60, 66), 1.f);
+    int fw = bw * (step - 1) / (total > 0 ? total : 1);
+    if (fw > 0) dr_round(bx, by, fw < 6 ? 6 : fw, 6, 3, ORANGE, 1.f);
+    if (skip_in > 0) {
+        snprintf(b, sizeof(b), "NOT ON THIS PAD? SKIPS IN %d", skip_in);
+        dr_text_c(SCR_W / 2, y + 166, b, 1, GREY, 0.9f);
+    }
+    if (note && *note) dr_text_c(SCR_W / 2, y + 186, note, 1, AMBER, 0.9f);
+    finish(2);
+}
