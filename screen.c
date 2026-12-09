@@ -399,7 +399,6 @@ static void blank_module(int x, int y, int w, int h, int sel, int label)
     if (label) dr_text_c(x + w / 2, y + h / 2 - 8, "EMPTY", 1, GREY, sel ? 0.9f : 0.5f);
     if (sel) {
         dr_text_c(x + w / 2, y + h / 2 + 6, "A: ADD", 1, WARM, 0.9f);
-        dr_round_line(x - 2, y - 2, w + 4, h + 4, 3, WARM, 1.f);
     }
 }
 /* IN and OUT: a level knob and a column of meter lights */
@@ -467,8 +466,12 @@ static void rack_row(const UiState *u)
         float k[3];
         for (int p = 0; p < 3; p++) k[p] = p < d->nparams ? engine_knob(i, p) : 0.f;
         nodes[nn++] = fx_module(x, MOD_Y, SLOT_W, MOD_H, d, k, engine_on(i), engine_ringing(i), engine_action_active(i),
-                                fminf(1.f, sqrtf(show_slot[i]) * 1.5f) * mute, sel, u->t);
+                                fminf(1.f, sqrtf(show_slot[i]) * 1.5f) * mute, 0, u->t);
     }
+    /* the chosen slot stands out: the others dim a little */
+    if (focus && lifted < 0)
+        for (int i = 0; i < NSLOTS; i++)
+            if (i != u->sel_slot) dr_blend(slot_x(i), MOD_Y, SLOT_W, MOD_H, col(0, 0, 0), 0.16f);
     nodes[nn++] = util_module(X0 + IN_W + NSLOTS * SLOT_W, MOD_Y, IN_W, MOD_H, u->line_out ? "LINE" : "OUT", "LEVEL", lvl_k, show_out, clip_out_t);
     for (int c = 0; c + 1 < nn; c++) {
         float dx = nodes[c + 1].in_x - nodes[c].out_x;
@@ -485,9 +488,22 @@ static void rack_row(const UiState *u)
         if (lifted > 0) dr_text(x - 12, MOD_Y + MOD_H / 2 - 7, G_LEFT, 2, WARM, p);
         if (lifted < NSLOTS - 1) dr_text(x + SLOT_W + 2, MOD_Y + MOD_H / 2 - 7, G_RIGHT, 2, WARM, p);
     }
-    if (focus) {   /* a marker on the top rail over the chosen slot */
-        float cx = (float)slot_x(u->sel_slot) + SLOT_W / 2.f;
-        dr_tri(cx - 5, CASE_TOP + 1, cx + 5, CASE_TOP + 1, cx, CASE_TOP + 8, ORANGE, 1.f);
+    if (focus) {
+        /* a warm frame that glides to the chosen slot, and a marker on the top rail above it */
+        static float fx = -1;
+        float want = (float)slot_x(u->sel_slot);
+        if (fx < 0 || u->dt <= 0 || fabsf(want - fx) > SLOT_W * 3) fx = want;
+        fx += (want - fx) * fminf(1.f, u->dt * 16.f);
+        if (fabsf(want - fx) < 0.5f) fx = want;
+        int x = (int)lrintf(fx);
+        if (lifted < 0) {
+            dr_round_line(x - 4, MOD_Y - 4, SLOT_W + 8, MOD_H + 8, 5, WARM, 0.18f);
+            dr_round_line(x - 3, MOD_Y - 3, SLOT_W + 6, MOD_H + 6, 4, WARM, 0.45f);
+            dr_round_line(x - 2, MOD_Y - 2, SLOT_W + 4, MOD_H + 4, 3, WARM, 1.f);
+            dr_round_line(x - 1, MOD_Y - 1, SLOT_W + 2, MOD_H + 2, 3, WARM, 0.6f);
+        }
+        float cx = (float)x + SLOT_W / 2.f;
+        dr_tri(cx - 8, CASE_TOP + 1, cx + 8, CASE_TOP + 1, cx, CASE_TOP + 10, ORANGE, 1.f);
     }
 }
 

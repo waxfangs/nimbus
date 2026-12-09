@@ -103,27 +103,30 @@ Select (hold)       show the controls, and what's connected
 Select + Start      quit
 
 VIEW
-Press R1 in the rack to tab over to VIEW: twelve slow video-synth pictures
-that move with what you play. L1 (or B) tabs back to the rack. The sound
-keeps going the whole time, and the effect chain doesn't change the
-pictures; they follow the sound coming out.
+Press R1 in the rack to tab over to VIEW: thirteen geometric pictures that
+move with what you play. L1 (or B) tabs back to the rack. The sound keeps
+going the whole time, and the effect chain doesn't change the pictures; they
+follow the sound coming out. Each pitch range is measured against its own
+recent loudest, so a quiet pad moves the picture as clearly as a loud one,
+and silence leaves it sparse and still.
 
 RASTER       scanlines lifted into rolling terrain by the sound
-FEEDBACK     a camera pointed at its own screen, slowly turning
-OSCILLATORS  three slow video oscillators drifting through each other
-COLORIZER    soft shapes keyed into flat bands of colour
-MIRROR       a pattern folded six ways, pushed outward by the sound
-VECTOR       a pendulum figure; the interval you play sets its shape
-CHLADNI      the still lines of a vibrating plate for your note
-SLIT-SCAN    the last minute of sound smeared sideways through time
-LUMA ORB     a breathing orb keyed into rings of colour
-SNOW         slow, faint grain with motes rising where the sound is
-MOSAIC       the recent past as big, slowly changing video pixels
-PHOSPHOR     left against right on a slow-fading scope
+MANDALA      rings of stars turning in opposite directions
+SPIROGRAPH   layered spirograph flowers; the note you hold sets the petals
+TUNNEL       nested hexagons flowing toward you, twisting as it gets louder
+LATTICE      a triangle grid rippling out from the centre
+FLOWER       the flower of life, every circle breathing with its own range
+POLYGONS     triangle to ten sides, nested, each growing with its range
+LISSAJOUS    a grid of looping figures, one per range
+HALO         a ring of spokes for the whole range of sound
+HEX FIELD    a honeycomb whose tiles swell and light up from the middle
+STRINGS      eleven strings swinging in their own shapes
+CUBES        a little city of blocks rising with the sound
+WEAVE        an endless maze of arcs that loosens into curls when it's loud
 
 In VIEW
 Left / Right        style
-Up / Down           colours: EMBER, SEA, NEON, PHOSPHOR
+Up / Down           colours: PRISM, EMBER, SEA, MOSS
 A                   show / hide the info bar
 Y                   DRIFT: every few minutes it eases to a new style and
                     colours by itself
@@ -135,11 +138,11 @@ button brings the rack back. Change the minutes (or 0 for never) with
 view_idle_minutes in controls.cfg. The style, colours and drift are
 remembered.
 
-Made to be easy on the eyes: nothing flashes, changes between styles and
-colours are slow crossfades, motion is slow, patterns are wide and soft,
-there are no large areas of strong red, and a safety limit stops any part
-of the screen getting brighter or darker quickly, however sudden the
-sound. Even so, if you are sensitive to light or moving patterns, take
+Made to be easy on the eyes: nothing flashes. Every point of the screen can
+only brighten or darken a little at a time, and so can every area of it,
+however sudden the sound. Motion is slow, shapes that follow your notes change
+gradually, styles and colours crossfade, and there are no large areas of
+strong red. Even so, if you are sensitive to light or moving patterns, take
 care, and stop if anything feels uncomfortable.
 
 THE EFFECTS

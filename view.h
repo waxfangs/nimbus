@@ -1,13 +1,13 @@
-/* RACK - VIEW: a video-synth tab to watch while you play.
- * Twelve styles drawn from the sound coming out of RACK, through a shared
- * analog-video finish. Made to be calm: nothing flashes, every change of
- * brightness is slowed down region by region (see view.c), patterns are soft
- * and slow, and there are no big areas of saturated red. */
+/* RACK - VIEW: a tab of geometric pictures to watch while you play.
+ * Thirteen styles drawn from the sound coming out of RACK. Made to be calm:
+ * nothing flashes, every pixel and every region of the screen can only change
+ * brightness slowly (see view.c), motion is slow, and there are no big areas of
+ * strong red. */
 #ifndef RACK_VIEW_H
 #define RACK_VIEW_H
 #include <stdint.h>
 
-#define VIEW_STYLES 12
+#define VIEW_STYLES 13
 #define VIEW_PALETTES 4
 extern const char *const VIEW_STYLE_NAMES[VIEW_STYLES];
 extern const char *const VIEW_PALETTE_NAMES[VIEW_PALETTES];
