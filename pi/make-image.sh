@@ -73,11 +73,11 @@ test -f "$MNT/boot/firmware/rack-controls.cfg"
 chroot "$MNT" /bin/sh -c 'ldd /opt/rack/rack' | tee "$WORK/ldd.txt"
 ! grep -q "not found" "$WORK/ldd.txt"
 echo "-- cmdline.txt: $(cat "$MNT/boot/firmware/cmdline.txt")"
-echo "-- bootfs: $(ls "$MNT/boot/firmware" | tr '\n' ' ')"
+echo "-- bootfs: $(ls "$MNT/boot/firmware" | grep -v '\.dtb$' | tr '\n' ' ')"
 for f in user-data meta-data network-config; do
-    [ -f "$MNT/boot/firmware/$f" ] && { echo "-- $f:"; grep -vE '^\s*(#|$)' "$MNT/boot/firmware/$f" | head -20; }
+    if [ -f "$MNT/boot/firmware/$f" ]; then echo "-- $f:"; grep -vE '^\s*(#|$)' "$MNT/boot/firmware/$f" | head -20 || true; fi
 done
-[ -f "$MNT/etc/cloud/cloud.cfg" ] && { echo "-- cloud.cfg users:"; grep -A4 -E '^(users|  default_user)' "$MNT/etc/cloud/cloud.cfg" | head -20; }
+if [ -f "$MNT/etc/cloud/cloud.cfg" ]; then echo "-- cloud.cfg users:"; grep -A4 -E '^(users|  default_user)' "$MNT/etc/cloud/cloud.cfg" | head -20 || true; fi
 echo "-- enabled at boot: $(ls "$MNT/etc/systemd/system/multi-user.target.wants" | tr '\n' ' ')"
 echo "-- masked: $(find "$MNT/etc/systemd/system" -maxdepth 1 -lname /dev/null -printf '%f ' )"
 echo "-- users: $(awk -F: '$3>=1000 && $3<60000 {print $1"("$3")"}' "$MNT/etc/passwd" | tr '\n' ' ')"
