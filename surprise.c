@@ -14,11 +14,14 @@ static const char *const SHAPE[] = {
     "harmony", "choir", "resonator", "ring_mod", "vowel", "drift", "envelope", "stutter",
     "grain_cloud", "spectral_blur", "vactrol", "comb", "sample_hold", "fuzz", "ocean", "soften",
     "memory", "whale", "prism", "stretch", "drone_bed",
+    "underwater", "horizon", "seasons", "arpeggio", "shadow", "sympathy", "reply", "shepard",
 };
 static const char *const MOVE[] = { "chorus", "tide", "phaser", "tremolo", "flanger", "vibrato", "rotary", "doppler",
-                                     "orbit", "ensemble", "freq_shift", "throb", "breath" };
-static const char *const ECHO[] = { "tape_echo", "reverse", "ping_pong", "blur_echo", "multi_tap", "pitch_echo", "dub_echo", "duck_echo" };
-static const char *const VERB[] = { "hall", "shimmer", "plate", "bloom", "spring", "infinite", "cathedral", "cloud_verb", "ghost" };
+                                     "orbit", "ensemble", "freq_shift", "throb", "breath",
+                                     "split_trem", "slicer", "pendulum" };
+static const char *const ECHO[] = { "tape_echo", "reverse", "ping_pong", "blur_echo", "multi_tap", "pitch_echo", "dub_echo", "duck_echo",
+                                    "cascade", "layers" };
+static const char *const VERB[] = { "hall", "shimmer", "plate", "bloom", "spring", "infinite", "cathedral", "cloud_verb", "ghost", "dark", "crystals" };
 #define COUNT(a) (int)(sizeof(a) / sizeof(a[0]))
 
 static const char *const ADJ[] = {

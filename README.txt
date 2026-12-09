@@ -155,6 +155,8 @@ Reverb      HALL        a deep, softly moving space
             CATHEDRAL   a vast stone room with a long, dark tail
             CLOUD       a soft, swirling wash with no edges at all
             GHOST       reverse reverb that swells up into each note
+            DARK        a reverb with a deep octave-down shadow
+            CRYSTALS    backwards octave sparkles scattered into a reverb
 Delay       TAPE ECHO   warm repeats on a wobbling tape loop
             REVERSE     plays what you just played backwards
             PING-PONG   echoes that bounce left and right
@@ -165,6 +167,10 @@ Delay       TAPE ECHO   warm repeats on a wobbling tape loop
                         themselves
             DUCK ECHO   echoes step back while you play and bloom out
                         when you stop
+            CASCADE     harmonies that fall in one after another (X taps
+                        the time)
+            LAYERS      a long loop that builds up layers as each pass
+                        fades and softens; X clears it
 Modulation  CHORUS      lush three-voice ensemble
             TIDE        slow swells drifting across the stereo
             PHASER      slow, swirling sweeps
@@ -177,6 +183,9 @@ Modulation  CHORUS      lush three-voice ensemble
             FREQ SHIFT  moves every frequency by the same amount: bells,
                         ghosts, endless barber-pole spirals
             THROB       a lopsided, liquid uni-vibe pulse
+            SPLIT TREM  lows and highs pulse in turn, like water (X taps it)
+            SLICER      chops the sound in soft rhythmic patterns (X taps)
+            PENDULUM    each new note swings side to side, then settles
 Filter      DRIFT       resonant filter that wanders on its own
             VOWEL       makes the synth sing A, E, I, O, U
             ENVELOPE    a filter that opens the harder you play
@@ -185,6 +194,7 @@ Filter      DRIFT       resonant filter that wanders on its own
             VACTROL     a low-pass gate: each note blooms, then mellows
             COMB        rings at a pitch, like a string or a metal tube
             S&H FILTER  jumps to a new random spot every step (X taps it)
+            UNDERWATER  muffled and wobbly, with bubbles when you play louder
 Texture     TAPE AGE    a worn cassette: wobble, warmth and hiss
             BITCRUSH    crunchy, low-fi digital grit
             VINYL DUST  an old record: crackle, pops and warp
@@ -193,6 +203,9 @@ Texture     TAPE AGE    a worn cassette: wobble, warmth and hiss
             FUZZ        thick, woolly fuzz at a steady level
             OCEAN       a bed of waves and wind under you; FOLLOW lets
                         the sea rise with your playing
+            HORIZON     moves the sound from close by to far away; WANDER
+                        lets it drift by itself
+            SEASONS     a year lasting minutes: bright, lush, dusty, still
 Dynamics    SWELL       every note fades in like a bowed string
             COMPRESSOR  evens out the level for smooth pads
             GATE        silences hiss between notes (put it first)
@@ -215,6 +228,15 @@ Strange     FREEZE      X catches the sound and holds it forever
             PRISM       moves and spreads the sound's frequencies
             DRONE BED   hold a note and it hums it back as a drone that
                         stays when you stop, until you settle on another
+            MICRO LOOP  X catches the last moment as a small loop, at
+                        half speed or backwards if you like
+            ARPEGGIO    steps your sound through octaves and fifths (X taps)
+            BRAKE       X slows the sound to a stop like old tape; X again
+                        spins it back up
+            SHADOW      a second synth voice that follows your notes
+            SYMPATHY    strings that tune themselves to what you've played
+            REPLY       answers your last phrase when you stop playing
+            SHEPARD     a sound that seems to rise (or fall) forever
 
 PATCHES
 100 patch slots. Slots 1-30 are ready-made presets, each a full chain of

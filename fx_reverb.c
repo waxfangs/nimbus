@@ -1,4 +1,5 @@
-/* RACK - reverbs: HALL, SHIMMER, PLATE, BLOOM, SPRING, INFINITE, CATHEDRAL, CLOUD, GHOST.
+/* RACK - reverbs: HALL, SHIMMER, PLATE, BLOOM, SPRING, INFINITE, CATHEDRAL, CLOUD, GHOST, DARK, CRYSTALS,
+ * and SEASONS (a texture that lives on the same tank).
  * The big ones share one 8-line feedback delay network with input diffusion,
  * slowly modulated lines (so long tails never ring metallic) and damping. */
 #include <stdlib.h>
@@ -657,4 +658,229 @@ const FxDef FX_GHOST = {
     },
     .has_tail = 1, .tap_param = -1, .load = 1.05f,
     .create = ghost_create, .destroy = ghost_destroy, .process = ghost_process, .reset = ghost_reset,
+};
+
+/* ======================= DARK ======================= */
+/* After Walrus Audio's Slo "Dark" mode: the sound is dropped an octave before
+ * it goes into a big, warm reverb, so a deep shadow hangs under the tail. */
+
+typedef struct {
+    RvCore c;
+    PitchShift ps;
+    float lp1, lp2, hp;
+} Dark;
+
+static void *dark_create(float sr)
+{
+    Dark *d = calloc(1, sizeof(Dark));
+    if (!d) return NULL;
+    int ok = rv_init(&d->c, sr) && pitch_init(&d->ps, 0.1f * sr);
+    if (!ok) { rv_free(&d->c); delay_free(&d->ps.d); free(d); return NULL; }
+    return d;
+}
+static void dark_destroy(void *st) { Dark *d = st; rv_free(&d->c); delay_free(&d->ps.d); free(d); }
+static void dark_reset(void *st) { Dark *d = st; rv_clear(&d->c); delay_clear(&d->ps.d); d->lp1 = d->lp2 = d->hp = 0; }
+
+static void dark_process(void *st, float *l, float *r, int n, const float *v)
+{
+    Dark *d = st;
+    /* v: decay, octave, size, tone, mix */
+    float sr = d->c.sr;
+    rv_setup(&d->c, v[0], v[2], v[3], 0.45f, 25.f);
+    float oct = v[1], a_lp = onepole_coef(fminf(v[3], 2500.f), sr), a_hp = onepole_coef(35.f, sr);
+    float dry, wet;
+    mix_gains(v[4], &dry, &wet);
+    for (int i = 0; i < n; i++) {
+        float m = 0.5f * (l[i] + r[i]);
+        float p = pitch_tick(&d->ps, m, 0.5f);
+        d->lp1 += a_lp * (p - d->lp1);
+        d->lp2 += a_lp * (d->lp1 - d->lp2);
+        d->hp += a_hp * (d->lp2 - d->hp);
+        float low = (d->lp2 - d->hp) * oct * 1.3f;
+        float ol, orr;
+        rv_tick(&d->c, l[i] * (1.f - 0.5f * oct) + low, r[i] * (1.f - 0.5f * oct) + low, 0.f, &ol, &orr);
+        l[i] = l[i] * dry + ol * wet;
+        r[i] = r[i] * dry + orr * wet;
+    }
+}
+
+const FxDef FX_DARK = {
+    .key = "dark", .name = "DARK", .about = "A reverb with a deep octave-down shadow",
+    .category = CAT_REVERB, .nparams = 5,
+    .p = {
+        { "DECAY",  0.5f, 40.f, 9.f, CURVE_EXP, UNIT_SEC },
+        { "OCTAVE", 0.f,  1.f,  0.6f, CURVE_LIN, UNIT_PCT },
+        { "SIZE",   0.f,  1.f,  0.8f, CURVE_LIN, UNIT_PCT },
+        { "TONE",   800.f, 9000.f, 2600.f, CURVE_EXP, UNIT_HZ },
+        { "MIX",    0.f,  1.f,  0.45f, CURVE_LIN, UNIT_PCT },
+    },
+    .has_tail = 1, .tap_param = -1, .load = 1.1f,
+    .create = dark_create, .destroy = dark_destroy, .process = dark_process, .reset = dark_reset,
+};
+
+/* ======================= CRYSTALS ======================= */
+/* After Eventide's "Crystals": short pieces of what you play are flipped
+ * backwards and sped up an octave, then scattered into a reverb, like glass
+ * chimes behind the synth. SPARKLE feeds some of the reverb back in. */
+
+typedef struct {
+    RvCore c;
+    Delay ring;
+    float ph;            /* 0..1 through a reversed piece */
+    float fb, lp, hp;
+} Crystals;
+
+static void *cry_create(float sr)
+{
+    Crystals *c = calloc(1, sizeof(Crystals));
+    if (!c) return NULL;
+    int ok = rv_init(&c->c, sr) && delay_init(&c->ring, (int)(2.f * sr));
+    if (!ok) { rv_free(&c->c); delay_free(&c->ring); free(c); return NULL; }
+    return c;
+}
+static void cry_destroy(void *st) { Crystals *c = st; rv_free(&c->c); delay_free(&c->ring); free(c); }
+static void cry_reset(void *st) { Crystals *c = st; rv_clear(&c->c); delay_clear(&c->ring); c->fb = c->lp = c->hp = 0; }
+
+static void cry_process(void *st, float *l, float *r, int n, const float *v)
+{
+    Crystals *c = st;
+    /* v: decay, piece ms, sparkle, tone, mix */
+    float sr = c->c.sr;
+    rv_setup(&c->c, v[0], 0.9f, v[3], 0.4f, 30.f);
+    /* a read head running backwards at double speed: the delay grows by 3 per sample */
+    float L = v[1] * sr / 1000.f, inc = 3.f / L, sparkle = v[2];
+    float a_lp = onepole_coef(fminf(v[3] * 1.3f, 12000.f), sr), a_hp = onepole_coef(300.f, sr);
+    float dry, wet;
+    mix_gains(v[4], &dry, &wet);
+    for (int i = 0; i < n; i++) {
+        float m = 0.5f * (l[i] + r[i]);
+        delay_write(&c->ring, soft_clip(m + sparkle * c->fb));
+        c->ph += inc;
+        if (c->ph >= 1.f) c->ph -= 1.f;
+        float pa = c->ph, pb = pa + 0.5f;
+        if (pb >= 1.f) pb -= 1.f;
+        float sa = sinf(PI_F * pa), sb = sinf(PI_F * pb);
+        float x = delay_read(&c->ring, 2.f + L * pa) * sa * sa + delay_read(&c->ring, 2.f + L * pb) * sb * sb;
+        c->lp += a_lp * (x - c->lp);
+        c->hp += a_hp * (c->lp - c->hp);
+        float glass = (c->lp - c->hp) * 0.8f;
+        float ol, orr;
+        rv_tick(&c->c, l[i] * 0.35f + glass, r[i] * 0.35f + glass, 0.f, &ol, &orr);
+        c->fb = 0.5f * (ol + orr);
+        l[i] = l[i] * dry + ol * wet * 1.1f;
+        r[i] = r[i] * dry + orr * wet * 1.1f;
+    }
+}
+
+const FxDef FX_CRYSTALS = {
+    .key = "crystals", .name = "CRYSTALS", .about = "Backwards octave sparkles in a reverb",
+    .category = CAT_REVERB, .nparams = 5,
+    .p = {
+        { "DECAY",   1.f, 40.f, 9.f, CURVE_EXP, UNIT_SEC },
+        { "PIECE",   80.f, 600.f, 260.f, CURVE_EXP, UNIT_MS },
+        { "SPARKLE", 0.f, 0.55f, 0.3f, CURVE_LIN, UNIT_PCT },
+        { "TONE",    2000.f, 14000.f, 7000.f, CURVE_EXP, UNIT_HZ },
+        { "MIX",     0.f, 1.f, 0.45f, CURVE_LIN, UNIT_PCT },
+    },
+    .has_tail = 1, .tap_param = -1, .load = 1.15f,
+    .create = cry_create, .destroy = cry_destroy, .process = cry_process, .reset = cry_reset,
+};
+
+/* ======================= SEASONS ======================= */
+/* A year that takes many minutes. The sound turns bright and open (spring),
+ * lush and wide (summer), dusty and soft (autumn), then dark and still
+ * (winter), so slowly you hardly notice it changing. */
+
+static const char *const SEASON_NAMES[] = { "SPRING", "SUMMER", "AUTUMN", "WINTER" };
+
+typedef struct {
+    RvCore c;
+    float sr;
+    double t;                  /* seconds into the year */
+    float start_s;
+    Svf f_l, f_r;
+    float cut_s, wet_s, dec_s, mod_s, dust_s;
+    float vph;
+    Delay vd_l, vd_r;
+    Rng rng;
+    float dust_lp;
+} Seasons;
+
+static void *sea_create(float sr)
+{
+    Seasons *s = calloc(1, sizeof(Seasons));
+    if (!s) return NULL;
+    int ok = rv_init(&s->c, sr) && delay_init(&s->vd_l, (int)(0.02f * sr)) && delay_init(&s->vd_r, (int)(0.02f * sr));
+    if (!ok) { rv_free(&s->c); delay_free(&s->vd_l); delay_free(&s->vd_r); free(s); return NULL; }
+    s->sr = sr;
+    s->start_s = -1;
+    s->cut_s = 8000.f; s->wet_s = 0.5f; s->dec_s = 6.f;
+    rng_seed(&s->rng, 0x5EA5);
+    return s;
+}
+static void sea_destroy(void *st) { Seasons *s = st; rv_free(&s->c); delay_free(&s->vd_l); delay_free(&s->vd_r); free(s); }
+static void sea_reset(void *st) { Seasons *s = st; rv_clear(&s->c); delay_clear(&s->vd_l); delay_clear(&s->vd_r); }
+
+static void sea_process(void *st, float *l, float *r, int n, const float *v)
+{
+    Seasons *s = st;
+    /* v: year (min), start season, depth, mix */
+    float sr = s->sr, depth = v[2];
+    if ((int)v[1] != (int)s->start_s) { s->start_s = v[1]; s->t = 0; }   /* picking a season starts the year there */
+    s->t += (double)n / sr;
+    double year = (double)v[0] * 60.0;
+    float ph = (float)fmod((double)v[1] / 4.0 + s->t / year, 1.0);
+    /* each quality follows a smooth curve through the year: 0 spring, .25 summer, .5 autumn, .75 winter */
+    float bright = 0.5f + 0.5f * cosf(TAU * (ph - 0.15f));          /* most in late spring / summer */
+    float lush   = 0.5f + 0.5f * cosf(TAU * (ph - 0.25f));          /* summer */
+    float dust   = fmaxf(0.f, cosf(TAU * (ph - 0.5f)));             /* autumn */
+    float still  = fmaxf(0.f, cosf(TAU * (ph - 0.75f)));            /* winter */
+    float cut = 9000.f * powf(0.2f, depth * (1.f - bright)) + 0.f;
+    float wetv = 0.35f + depth * (0.25f * lush + 0.2f * still);
+    float dec = 3.f + depth * (6.f * lush + 10.f * still);
+    float mod = depth * 0.8f * lush * (1.f - still);
+    float k = 1.f - expf(-(float)n / (4.f * sr));   /* everything eases over seconds */
+    s->cut_s += (cut - s->cut_s) * k; s->wet_s += (wetv - s->wet_s) * k;
+    s->dec_s += (dec - s->dec_s) * k; s->mod_s += (mod - s->mod_s) * k; s->dust_s += (depth * dust - s->dust_s) * k;
+    svf_set(&s->f_l, s->cut_s, 0.1f, sr);
+    svf_set(&s->f_r, s->cut_s, 0.1f, sr);
+    rv_setup(&s->c, s->dec_s, 0.7f + 0.25f * lush, fminf(s->cut_s, 9000.f), 0.3f + 0.5f * s->mod_s, 25.f);
+    float dry, wet;
+    mix_gains(v[3], &dry, &wet);
+    float vinc = 0.35f / sr, vdep = s->mod_s * 0.0025f * sr, a_d = onepole_coef(2500.f, sr);
+    for (int i = 0; i < n; i++) {
+        float xl = svf_tick(&s->f_l, l[i], NULL, NULL), xr = svf_tick(&s->f_r, r[i], NULL, NULL);
+        /* summer: a slow, gentle shimmer of pitch */
+        s->vph += vinc;
+        if (s->vph >= 1.f) s->vph -= 1.f;
+        delay_write(&s->vd_l, xl); delay_write(&s->vd_r, xr);
+        float sw = sinf(TAU * s->vph);
+        xl = delay_read(&s->vd_l, 3.f + vdep * (1.f + sw));
+        xr = delay_read(&s->vd_r, 3.f + vdep * (1.f - sw));
+        /* autumn: a little soft dust, only while there is sound */
+        float lvl = fabsf(xl) + fabsf(xr);
+        s->dust_lp += a_d * (rng_bi(&s->rng) - s->dust_lp);
+        float dst = s->dust_lp * s->dust_s * 0.05f * fminf(1.f, lvl * 8.f);
+        xl = soft_clip(xl * (1.f + s->dust_s)) / (1.f + 0.5f * s->dust_s) + dst;
+        xr = soft_clip(xr * (1.f + s->dust_s)) / (1.f + 0.5f * s->dust_s) + dst;
+        float ol, orr;
+        rv_tick(&s->c, xl, xr, 0.f, &ol, &orr);
+        float wv = s->wet_s * wet * 1.6f;
+        float dg = dry * (1.f - 0.3f * s->wet_s);   /* the season colours the dry sound too */
+        l[i] = (0.2f * l[i] + 0.8f * xl) * dg + ol * wv;
+        r[i] = (0.2f * r[i] + 0.8f * xr) * dg + orr * wv;
+    }
+}
+
+const FxDef FX_SEASONS = {
+    .key = "seasons", .name = "SEASONS", .about = "A slow year: bright, lush, dusty, still",
+    .category = CAT_TEXTURE, .nparams = 4,
+    .p = {
+        { "YEAR",  2.f, 60.f, 12.f, CURVE_EXP, UNIT_MIN },
+        { "FROM",  0.f, 3.f, 0.f, CURVE_LIN, UNIT_LABEL, SEASON_NAMES, 4 },
+        { "DEPTH", 0.f, 1.f, 0.7f, CURVE_LIN, UNIT_PCT },
+        { "MIX",   0.f, 1.f, 0.5f, CURVE_LIN, UNIT_PCT },
+    },
+    .has_tail = 1, .tap_param = -1, .load = 1.1f,
+    .create = sea_create, .destroy = sea_destroy, .process = sea_process, .reset = sea_reset,
 };

@@ -191,6 +191,11 @@ static const struct { const char *name; int house; } HOUSE_OF[] = {
     { "FREEZE", H_LANTERN }, { "RESONATOR", H_WEST }, { "GRAINS", H_LANTERN }, { "RING MOD", H_WEST }, { "SMEAR", H_SILVER },
     { "DOPPLER", H_NEBULA }, { "STUTTER", H_IRON }, { "HARMONY", H_WEST }, { "SUB OCTAVE", H_IRON }, { "CHOIR", H_LANTERN },
     { "STRETCH", H_SILVER }, { "MEMORY", H_MAGNETIC }, { "WHALE", H_NEBULA }, { "PRISM", H_WEST }, { "DRONE BED", H_IRON },
+    /* batch 5 */
+    { "DARK", H_IRON }, { "CRYSTALS", H_LANTERN }, { "CASCADE", H_WEST }, { "LAYERS", H_MAGNETIC },
+    { "SPLIT TREM", H_STANDARD }, { "SLICER", H_CLEAR }, { "PENDULUM", H_SILVER }, { "UNDERWATER", H_CLEAR },
+    { "HORIZON", H_SILVER }, { "SEASONS", H_NEBULA }, { "MICRO LOOP", H_NEBULA }, { "ARPEGGIO", H_WEST },
+    { "BRAKE", H_MAGNETIC }, { "SHADOW", H_IRON }, { "SYMPATHY", H_LANTERN }, { "REPLY", H_SILVER }, { "SHEPARD", H_NEBULA },
 };
 
 typedef struct { Style s; int house, skirt, num; float seed; Col caps[6]; } Theme;
