@@ -23,6 +23,7 @@ typedef struct {
 } ViewUi;
 
 void view_init(void);
+void view_set_rate(float hz);   /* the sound's sample rate, for following notes */
 /* the latest output (n samples per side, up to 1024), once per frame */
 void view_feed(const float *l, const float *r, int n, float dt);
 void view_draw(uint32_t *fb, const ViewUi *u);

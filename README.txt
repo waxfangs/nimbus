@@ -110,7 +110,7 @@ pictures; they follow the sound coming out.
 
 RASTER       scanlines lifted into rolling terrain by the sound
 FEEDBACK     a camera pointed at its own screen, slowly turning
-OSCILLATORS  two slow video oscillators beating against each other
+OSCILLATORS  three slow video oscillators drifting through each other
 COLORIZER    soft shapes keyed into flat bands of colour
 MIRROR       a pattern folded six ways, pushed outward by the sound
 VECTOR       a pendulum figure; the interval you play sets its shape

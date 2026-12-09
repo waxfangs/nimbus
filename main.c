@@ -818,6 +818,7 @@ int main(int argc, char **argv)
     }
 
     engine_init((float)acfg.rate);
+    view_set_rate((float)acfg.rate);
     engine_set_lock(audio_lock, audio_unlock);
     splash_frame("LOADING PATCHES");
     patch_init("patches.txt");
