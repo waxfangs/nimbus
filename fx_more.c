@@ -558,8 +558,9 @@ static void hz_process(void *st, float *l, float *r, int n, const float *v)
     if (h->d_s < 0) h->d_s = target;
     h->d_s += (target - h->d_s) * (1.f - expf(-(float)n / (2.f * sr)));
     float d = h->d_s, nf = 1.f - d;
+    /* it sounds farther away long before it gets much quieter */
     float a = onepole_coef(500.f + 17500.f * nf * nf, sr);
-    float gain = 1.f - 0.6f * d, pre = 2.f + d * 0.06f * sr, g = 0.65f * v[2] * d;
+    float gain = 1.f - 0.55f * d * d, pre = 2.f + d * 0.06f * sr, g = 0.65f * v[2] * d;
     float diff = v[2] * d, side_k = 1.f - 0.7f * d;
     for (int i = 0; i < n; i++) {
         delay_write(&h->pl, l[i]); delay_write(&h->pr, r[i]);
@@ -602,7 +603,8 @@ typedef struct {
     Delay rl, rr;
     float *bl, *br;
     int len, xf, want_len;
-    volatile int held;
+    long heard;               /* samples recorded since it last woke up */
+    volatile int held, pending;
     float pos, env;
 } MicroLoop;
 
@@ -621,23 +623,30 @@ static void *ml_create(float sr)
     return m;
 }
 static void ml_destroy(void *st) { MicroLoop *m = st; free(m->bl); free(m->br); delay_free(&m->rl); delay_free(&m->rr); free(m); }
-static void ml_reset(void *st) { MicroLoop *m = st; delay_clear(&m->rl); delay_clear(&m->rr); m->held = 0; m->env = 0; }
+static void ml_reset(void *st) { MicroLoop *m = st; delay_clear(&m->rl); delay_clear(&m->rr); m->held = 0; m->pending = 0; m->env = 0; m->heard = 0; }
+static void ml_catch(MicroLoop *m)
+{
+    int len = m->want_len, tot = len + m->xf;
+    for (int k = 0; k < tot; k++) {   /* oldest first; the first xf samples are run-in for the loop seam */
+        m->bl[k] = delay_tap(&m->rl, tot - k);
+        m->br[k] = delay_tap(&m->rr, tot - k);
+    }
+    m->len = len;
+    m->pos = 0;
+    m->held = 1;
+    m->pending = 0;
+}
 static void ml_act(void *st)
 {
     MicroLoop *m = st;
-    if (!m->held) {
-        int len = m->want_len, tot = len + m->xf;
-        for (int k = 0; k < tot; k++) {   /* oldest first; the first xf samples are run-in for the loop seam */
-            m->bl[k] = delay_tap(&m->rl, tot - k);
-            m->br[k] = delay_tap(&m->rr, tot - k);
-        }
-        m->len = len;
-        m->pos = 0;
-        m->held = 1;
-    } else m->held = 0;
+    if (m->pending) { m->pending = 0; return; }
+    /* just switched on and hasn't heard a whole loop yet: wait until it has */
+    if (!m->held && m->heard < m->want_len + m->xf) { m->pending = 1; return; }
+    if (!m->held) ml_catch(m);
+    else m->held = 0;
 }
-static void ml_bypass(void *st) { ((MicroLoop *)st)->held = 0; }
-static int  ml_active(void *st) { return ((MicroLoop *)st)->held; }
+static void ml_bypass(void *st) { MicroLoop *m = st; m->held = 0; m->pending = 0; m->heard = 0; }
+static int  ml_active(void *st) { MicroLoop *m = st; return m->held || m->pending; }
 
 static inline float ml_read(const float *b, int len, int xf, float pos)
 {
@@ -663,6 +672,8 @@ static void ml_process(void *st, float *l, float *r, int n, const float *v)
     for (int i = 0; i < n; i++) {
         delay_write(&m->rl, l[i]);
         delay_write(&m->rr, r[i]);
+        if (m->heard < 1L << 30) m->heard++;
+        if (m->pending && m->heard >= m->want_len + m->xf) ml_catch(m);
         m->env = clampf(m->env + (m->held ? step : -step * 0.5f), 0.f, 1.f);
         float ol = 0, orr = 0;
         if (m->env > 0.f && m->len > m->xf * 2) {
@@ -1278,7 +1289,7 @@ const FxDef FX_SHEPARD = {
     .key = "shepard", .name = "SHEPARD", .about = "A sound that rises forever, endlessly",
     .category = CAT_STRANGE, .nparams = 5,
     .p = {
-        { "OCTAVE",    4.f, 60.f, 16.f, CURVE_EXP, UNIT_SEC },
+        { "CLIMB",     4.f, 60.f, 16.f, CURVE_EXP, UNIT_SEC },
         { "DIRECTION", 0.f, 1.f, 0.f, CURVE_LIN, UNIT_LABEL, SP_DIRS, 2 },
         { "FEEDBACK",  0.f, 0.85f, 0.55f, CURVE_LIN, UNIT_PCT },
         { "TONE",      1500.f, 10000.f, 5000.f, CURVE_EXP, UNIT_HZ },

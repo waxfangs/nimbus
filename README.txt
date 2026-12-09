@@ -229,7 +229,8 @@ Strange     FREEZE      X catches the sound and holds it forever
             DRONE BED   hold a note and it hums it back as a drone that
                         stays when you stop, until you settle on another
             MICRO LOOP  X catches the last moment as a small loop, at
-                        half speed or backwards if you like
+                        half speed or backwards if you like (just switched
+                        on, it waits until it has heard enough)
             ARPEGGIO    steps your sound through octaves and fifths (X taps)
             BRAKE       X slows the sound to a stop like old tape; X again
                         spins it back up
@@ -239,9 +240,11 @@ Strange     FREEZE      X catches the sound and holds it forever
             SHEPARD     a sound that seems to rise (or fall) forever
 
 PATCHES
-100 patch slots. Slots 1-30 are ready-made presets, each a full chain of
+100 patch slots. Slots 1-50 are ready-made presets, each a full chain of
 three or four effects, all levelled to the same loudness so switching
-doesn't jump in volume. Slots 31-100 are yours. A * after the patch name
+doesn't jump in volume. 31-40 show off the newer effects, and 41-50 are
+chains that turn into quite different things depending on what you play
+into them. Slots 51-100 are yours. A * after the patch name
 means you've changed something since loading it.
 
 Saving: in the patch list pick a slot and press Y. A keyboard opens with a
@@ -252,9 +255,9 @@ Surprise me: press X in the patch list for a random chain of three or four
 effects in a sensible order, levelled like the presets. Press X again for
 another; Y saves one you like. Until saved it shows as NEW at the top.
 
-If you had saved your own patches into slots 1-30 in an earlier version,
-they were moved up to 31 and beyond (RACK tells you where when it starts)
-and the presets took their place. Nothing of yours is deleted.
+If you had saved your own patches into slots that now hold presets (1-50),
+they are moved up to 51 and beyond (RACK tells you where when it starts)
+and the presets take their place. Nothing of yours is deleted.
 
 Patches live in patches.txt (plain text, safe to back up). RACK also
 remembers exactly where you left off in state.txt.

@@ -18,7 +18,7 @@
 #include "linemix.h"
 #include "view.h"
 
-#define VERSION "2.4"
+#define VERSION "2.5"
 
 enum { B_UP, B_DOWN, B_LEFT, B_RIGHT, B_A, B_B, B_X, B_Y,
        B_L1, B_R1, B_L2, B_R2, B_START, B_SELECT, B_MENU, B_COUNT };
@@ -839,12 +839,13 @@ int main(int argc, char **argv)
     }
     { SDL_Event e; while (SDL_PollEvent(&e)) if (e.type == SDL_QUIT) running = 0; }   /* the skip press isn't a command */
     {
+        if (patch_moved(cur_patch) >= 0) cur_patch = patch_moved(cur_patch);   /* you were on a patch of yours that moved */
         const Patch *p = patch_get(cur_patch);
         say("%02d %s", cur_patch + 1, p && p->used ? p->name : "");
         int first = -1;
         for (int i = 0; i < NPRESETS; i++) if (patch_moved(i) >= 0 && (first < 0 || patch_moved(i) < first)) first = patch_moved(i);
-        if (patch_moved_count() > 0) {   /* an upgrade put fresh presets in 1-30 */
-            say("NEW PRESETS 1-30. YOURS MOVED TO %02d ON", first + 1);
+        if (patch_moved_count() > 0) {   /* an upgrade put fresh presets in 1-50 */
+            say("NEW PRESETS 1-50. YOURS MOVED TO %02d ON", first + 1);
             toast_t = 6.f;
             nlog("presets upgraded; %d of your patches moved, first to %d", patch_moved_count(), first + 1);
         }

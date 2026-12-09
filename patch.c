@@ -518,6 +518,129 @@ static void presets(void)
     FX(1, "envelope", 1, 0, 0.45f, 0.55f, 0.6f, 0.45f, D);
     FX(2, "tape_echo", 1, 420, 0.4f, 0.25f, 3500, 0.3f, D);
     FX(3, "hall", 1, 7, 0.7f, 25, 4500, 0.4f, 0.35f);
+
+    /* ---- version 3: twenty more. 31-40 show off the newer effects ---- */
+    p = named(30, "DARK WATER");
+    p->level_db = 0.5f;
+    FX(0, "underwater", 1, 0.55f, 0.5f, 0.35f, 0.8f, D, D);
+    FX(1, "dark", 1, 12, 0.6f, 0.85f, 2200, 0.5f, D);
+    FX(2, "layers", 1, 10, 0.8f, 3500, 0.35f, D, D);
+
+    p = named(31, "GLASS GARDEN");
+    p->level_db = 1.0f;
+    FX(0, "cascade", 1, 420, 0, 0.35f, 6000, 0.4f, D);
+    FX(1, "crystals", 1, 10, 260, 0.3f, 7000, 0.45f, D);
+    FX(2, "pendulum", 1, 3, 8, 0.7f, 0.3f, D, D);
+
+    p = named(32, "ENDLESS STAIR");
+    p->level_db = 4.0f;
+    FX(0, "shepard", 1, 20, 0, 0.55f, 5000, 0.55f, D);
+    FX(1, "horizon", 1, 0.3f, 0.3f, 0.5f, D, D, D);
+    FX(2, "hall", 1, 10, 0.8f, 40, 5000, 0.4f, 0.4f);
+
+    p = named(33, "STRING ROOM");
+    p->level_db = 4.5f;
+    FX(0, "sympathy", 1, 7, 3000, 60, 0.55f, D, D);
+    FX(1, "split_trem", 1, 1800, 0.55f, 700, D, D, D);
+    FX(2, "plate", 1, 4, 15, 8000, 0.3f, D, D);
+
+    p = named(34, "DUET");   /* stop playing and it answers */
+    p->level_db = 0.0f;
+    FX(0, "reply", 1, 0, 1.2f, 3500, 0.8f, D, D);
+    FX(1, "tape_echo", 1, 480, 0.4f, 0.3f, 4000, 0.3f, D);
+    FX(2, "cloud_verb", 1, 12, 0.7f, 0.5f, 4500, 0.45f, D);
+
+    p = named(35, "FOUR SEASONS");
+    p->level_db = 2.0f;
+    FX(0, "chorus", 1, 0.2f, 0.35f, 0.9f, 0.3f, D, D);
+    FX(1, "pendulum", 1, 3.5f, 10, 0.6f, 0.25f, D, D);
+    FX(2, "seasons", 1, 12, 0, 0.75f, 0.55f, D, D);
+
+    p = named(36, "SHADOW PLAY");
+    p->level_db = -5.5f;
+    FX(0, "shadow", 1, 1, 0, 0.4f, 900, 0.3f, D);
+    FX(1, "ensemble", 1, 0.4f, 0.5f, 0.4f, 7000, 0.5f, D);
+    FX(2, "bloom", 1, 14, 2.5f, 4500, 0.45f, D, D);
+
+    p = named(37, "MUSIC BOX");
+    p->level_db = 0.5f;
+    FX(0, "arpeggio", 1, 300, 2, 0.6f, 0.55f, D, D);
+    FX(1, "ping_pong", 1, 600, 0.45f, 5000, 1.f, 0.3f, D);
+    FX(2, "crystals", 1, 8, 200, 0.25f, 8000, 0.4f, D);
+
+    p = named(38, "TAPE LOOP");   /* X on Micro Loop catches a loop */
+    p->level_db = -3.0f;
+    FX(0, "micro_loop", 1, 2, 1, 1.f, 1.f, D, D);
+    FX(1, "tape_age", 1, 0.45f, 0.3f, 0.3f, 0.5f, 0.15f, D);
+    FX(2, "layers", 1, 14, 0.85f, 4000, 0.4f, D, D);
+    FX(3, "hall", 1, 8, 0.75f, 30, 4500, 0.4f, 0.35f);
+
+    p = named(39, "SLOW PULSE");
+    p->level_db = 3.0f;
+    FX(0, "slicer", 1, 300, 0, 40, 0.6f, D, D);
+    FX(1, "tape_echo", 1, 600, 0.45f, 0.25f, 3500, 0.3f, D);
+    FX(2, "dark", 1, 10, 0.4f, 0.8f, 2600, 0.45f, D);
+
+    /* ---- 41-50: chains that turn into very different things depending on what you feed them ---- */
+    p = named(40, "MOTH WINGS");
+    p->level_db = -1.0f;
+    FX(0, "flanger", 1, 0.05f, 0.6f, 0.4f, 0.35f, D, D);
+    FX(1, "freq_shift", 1, 0.3f, 0, 0.2f, 0.3f, D, D);
+    FX(2, "cloud_verb", 1, 14, 0.8f, 0.6f, 4000, 0.45f, D);
+
+    p = named(41, "OLD CHAPEL");
+    p->level_db = -6.5f;
+    FX(0, "choir", 1, 0, 0.5f, 0.25f, 0.3f, 0.4f, D);
+    FX(1, "vowel", 1, 0, 0.3f, 0.05f, 0.5f, 0.4f, D);
+    FX(2, "cathedral", 1, 18, 80, 2800, 0.5f, 0.45f, D);
+
+    p = named(42, "RUST BELT");
+    p->level_db = -7.5f;
+    FX(0, "fuzz", 1, 0.35f, 1800, 0.2f, 0.45f, D, D);
+    FX(1, "dub_echo", 1, 500, 0.7f, 1000, 0.4f, 0.4f, D);
+    FX(2, "spring", 1, 3, 0.6f, 3500, 0.35f, D, D);
+
+    p = named(43, "NIGHT TRAIN");
+    p->level_db = 3.0f;
+    FX(0, "doppler", 1, 12, 0.5f, 0, 1.f, D, D);
+    FX(1, "tape_echo", 1, 650, 0.5f, 0.35f, 3000, 0.35f, D);
+    FX(2, "hall", 1, 9, 0.8f, 40, 4000, 0.4f, 0.4f);
+
+    p = named(44, "GLACIER");
+    p->level_db = -3.0f;
+    FX(0, "sub_octave", 1, 0.5f, 0, 400, 1.f, D, D);
+    FX(1, "stretch", 1, 16, 5000, 0.55f, D, D, D);
+    FX(2, "infinite", 1, 30, 0.9f, 4000, 0.45f, D, D);
+
+    p = named(45, "BELL TOWER");
+    p->level_db = -0.5f;
+    FX(0, "ring_mod", 1, 220, 0.3f, 0.6f, 0.35f, D, D);
+    FX(1, "comb", 1, 220, 0.85f, 5000, 0.3f, 0.4f, D);
+    FX(2, "plate", 1, 6, 30, 7000, 0.35f, D, D);
+
+    p = named(46, "FIREFLIES");
+    p->level_db = -2.0f;
+    FX(0, "grain_cloud", 1, 120, 20, 1.5f, 0, 0.5f, D);
+    FX(1, "pitch_echo", 1, 400, D, 0.4f, 6000, 0.3f, D);
+    FX(2, "shimmer", 1, 14, 0.45f, 0, 7000, 0.45f, D);
+
+    p = named(47, "DEEP SEA BED");
+    p->level_db = -2.0f;
+    FX(0, "drone_bed", 1, 1, 1.f, 20, 1200, 0.45f, D);
+    FX(1, "ocean", 1, 0.5f, 0.25f, 10, 1200, 0.5f, D);
+    FX(2, "dark", 1, 14, 0.5f, 0.85f, 2000, 0.45f, D);
+
+    p = named(48, "RADIO GHOSTS");
+    p->level_db = -4.0f;
+    FX(0, "radio", 1, 900, 0.5f, 0.25f, 0.3f, 0.7f, D);
+    FX(1, "memory", 1, 6, 3, 30, 0, 3000, 0.45f);
+    FX(2, "ghost", 1, 1500, 5, 5000, 0.45f, D, D);
+
+    p = named(49, "SLOW MOTION");
+    p->level_db = -1.0f;
+    FX(0, "soften", 1, 0.7f, 80, 0.4f, D, D, D);
+    FX(1, "whale", 1, 5, 4, 0, 4000, 0.35f, D);
+    FX(2, "bloom", 1, 16, 3, 4500, 0.5f, D, D);
 }
 #undef FX
 #undef D
@@ -558,25 +681,33 @@ void patch_init(const char *path)
     if (file_version >= PRESET_VERSION) return;
 
     /* An older file: presets you never changed are replaced by the new ones;
-     * anything you saved yourself in slots 1-30 moves to the first free slot
-     * from 31 up, so nothing of yours is lost. */
+     * anything you saved yourself in the preset slots (1-30 before, 1-50 now)
+     * moves to the first free slot from 51 up, so nothing of yours is lost.
+     * In the unlikely case there's no free slot, your patch stays where it is
+     * and that one preset is left out. */
     static Patch old_set[NPRESETS];
     memset(old_set, 0, sizeof(old_set));
-    target = old_set;
-    legacy_factory();
-    legacy_more();
-    target = patches;
+    if (file_version >= 2) memcpy(old_set, fresh_set, sizeof(Patch) * OLD_PRESETS);   /* the 30 of version 2 are unchanged */
+    else {
+        target = old_set;
+        legacy_factory();
+        legacy_more();
+        target = patches;
+    }
+    int keep[NPRESETS] = { 0 };
     for (int i = 0; i < NPRESETS; i++) {
-        if (!patches[i].used || same_patch(&patches[i], &old_set[i])) continue;
+        if (!patches[i].used || (i < OLD_PRESETS && same_patch(&patches[i], &old_set[i]))) continue;
+        keep[i] = 1;
         for (int j = NPRESETS; j < NPATCHES; j++)
             if (!patches[j].used) {
                 patches[j] = patches[i];
                 moved_to[i] = j;
                 moved_count++;
+                keep[i] = 0;
                 break;
             }
     }
-    memcpy(patches, fresh_set, sizeof(fresh_set));
+    for (int i = 0; i < NPRESETS; i++) if (!keep[i]) patches[i] = fresh_set[i];
     file_version = PRESET_VERSION;
     save_file();
 }

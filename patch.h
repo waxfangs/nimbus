@@ -7,8 +7,9 @@
 #include "engine.h"
 
 #define NPATCHES 100
-#define NPRESETS 30          /* slots 1-30 hold the presets */
-#define PRESET_VERSION 2
+#define NPRESETS 50          /* slots 1-50 hold the presets */
+#define OLD_PRESETS 30       /* how many there were in preset version 2 */
+#define PRESET_VERSION 3
 #define PATCH_NAME 20
 
 typedef struct {
@@ -25,7 +26,7 @@ void         patch_auto_name(const SlotSpec spec[NSLOTS], char *out, int n);
 void         patch_rename(int i, const char *name);
 int          patch_same(const Patch *p, const SlotSpec spec[NSLOTS]);
 /* after upgrading an older patches.txt: where a patch of yours from slots
- * 1-30 went (-1 if it didn't move), and how many moved */
+ * 1-50 went (-1 if it didn't move), and how many moved */
 int          patch_moved(int old);
 int          patch_moved_count(void);
 
