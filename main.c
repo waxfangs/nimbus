@@ -638,8 +638,8 @@ static void press(int b)
         /* the modules sit side by side: left / right walks along them, up / down changes the kind */
         case B_UP: case B_L1:    pick_cat = (pick_cat + CAT_COUNT - 1) % CAT_COUNT; pick_item = 0; break;
         case B_DOWN: case B_R1:  pick_cat = (pick_cat + 1) % CAT_COUNT; pick_item = 0; break;
-        case B_LEFT:  if (n) pick_item = (pick_item + n - 1) % n; break;
-        case B_RIGHT: if (n) pick_item = (pick_item + 1) % n; break;
+        case B_LEFT:  if (pick_item > 0) pick_item--; break;            /* the list stops at its ends */
+        case B_RIGHT: if (pick_item < n - 1) pick_item++; break;
         case B_A:     picker_choose(); break;
         case B_B:     mode = M_CHAIN; break;
         }

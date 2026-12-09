@@ -678,7 +678,20 @@ static void picker(const UiState *u)
         int x = X0 + 2 + (i - first) * mw, s = i == u->pick_item;
         float k[3];
         for (int p = 0; p < 3; p++) k[p] = p < list[i]->nparams ? fx_param_default_knob(&list[i]->p[p]) : 0.f;
-        fx_module(x, MOD_Y + 4 - (s ? 6 : 0), mw - 2, MOD_H - 4, list[i], k, 1, 0, 0, s ? 0.5f + 0.5f * sinf((float)u->t * 3.f) : 0.f, s, u->t);
+        fx_module(x, MOD_Y + 4 - (s ? 6 : 0), mw - 2, MOD_H - 4, list[i], k, 1, 0, 0, s ? 0.5f + 0.5f * sinf((float)u->t * 3.f) : 0.f, 0, u->t);
+        if (!s) dr_blend(x, MOD_Y + 4, mw - 2, MOD_H - 4, col(0, 0, 0), 0.16f);   /* the others dim a little */
+    }
+    if (n > 0) {   /* the same warm frame as the rack, gliding to the chosen module */
+        static float fx = -1;
+        float want = (float)(X0 + 2 + (u->pick_item - first) * mw);
+        if (fx < 0 || u->dt <= 0) fx = want;
+        fx += (want - fx) * fminf(1.f, u->dt * 16.f);
+        if (fabsf(want - fx) < 0.5f) fx = want;
+        int x = (int)lrintf(fx), y = MOD_Y + 4 - 6, w = mw - 2, h = MOD_H - 4;
+        dr_round_line(x - 4, y - 4, w + 8, h + 8, 5, WARM, 0.18f);
+        dr_round_line(x - 3, y - 3, w + 6, h + 6, 4, WARM, 0.45f);
+        dr_round_line(x - 2, y - 2, w + 4, h + 4, 3, WARM, 1.f);
+        dr_round_line(x - 1, y - 1, w + 2, h + 2, 3, WARM, 0.6f);
     }
     if (first > 0) dr_text(3, MOD_Y + MOD_H / 2, G_LEFT, 1, WARM, 1.f);
     if (first + per < n) dr_text(SCR_W - 9, MOD_Y + MOD_H / 2, G_RIGHT, 1, WARM, 1.f);
