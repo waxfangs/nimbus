@@ -99,6 +99,9 @@ int main(void)
     screen_draw(fb, &u); screen_warp(fb, -0.6f, 0.45f, 0.55f, 0, 1.f); save("34-warp", fb);
     screen_draw(fb, &u); screen_warp(fb, 0.8f, -0.7f, 1.8f, 1, 1.f); save("35-warp-held", fb);
     screen_learn(fb, "PRESS A", 5, 20, 0, ""); save("36-learn", fb);
+    u.help = 1; u.sticks = 1;
+    screen_draw(fb, &u); save("38-help-sticks", fb);
+    u.sticks = 0;
     screen_learn(fb, "RIGHT STICK: PUSH RIGHT", 18, 20, 5, "GOT IT - NOW LET GO"); save("37-learn-stick", fb);
     u.help = 1;
     u.help = 0; u.mode = M_PICKER; u.pick_cat = CAT_STRANGE; u.pick_item = 9;

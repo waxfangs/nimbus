@@ -936,7 +936,7 @@ static void guide(const UiState *u)
 {
     dim_case(0.7f);
     const Style *st = &RS[UTIL];
-    int w = 488, h = 330, x = SCR_W / 2 - w / 2, y = 34;
+    int w = 488, h = u->sticks ? 345 : 330, x = SCR_W / 2 - w / 2, y = u->sticks ? 30 : 34;
     big_module(x, y, w, h, st, "QUICK GUIDE", 1);
     static const char *L[][2] = {
         { G_LEFT " " G_RIGHT, "CHOOSE A SLOT" },
@@ -964,6 +964,11 @@ static void guide(const UiState *u)
         if (u->is_pi && !strcmp(L[i][0], "SEL + START")) what = "POWER OFF (ASKS FIRST)";
         dr_text(x + 16, y + 26 + i * 15, L[i][0], 1, ORANGE, 1.f);
         dr_text(x + 118, y + 26 + i * 15, what, 1, SILK, 0.9f);
+    }
+    if (u->sticks) {   /* Brick Pro, Xbox pads */
+        dr_text(x + 16, y + 26 + n * 15, "R STICK", 1, ORANGE, 1.f);
+        dr_text(x + 118, y + 26 + n * 15, "WARP  /  CLICK A STICK: HOLD", 1, SILK, 0.9f);
+        n++;
     }
     int yy = y + 26 + n * 15 + 2;
     dr_hline(x + 12, x + w - 13, yy, GREY, 0.5f);

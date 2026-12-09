@@ -21,7 +21,7 @@
 #include "platform.h"
 #include "warp.h"
 
-#define VERSION "3.0"
+#define VERSION "3.1"
 
 enum { B_UP, B_DOWN, B_LEFT, B_RIGHT, B_A, B_B, B_X, B_Y,
        B_L1, B_R1, B_L2, B_R2, B_START, B_SELECT, B_MENU, B_COUNT };
@@ -40,15 +40,16 @@ static int stick_dir = -1;                              /* the direction the lef
 static int warp_held;                                   /* latched by clicking the right stick */
 static float warp_x, warp_y;
 static double warp_seen_t = -10;
+static int sticks_seen;                                  /* this pad has sticks: the guide mentions them */
 
 /* A pad SDL doesn't know (the stock TrimUI system): taught once by the button
  * setup, kept in pad.cfg. Each control is a button, a hat direction or an axis. */
 enum { SRC_NONE, SRC_BTN, SRC_HAT, SRC_AXIS };
 typedef struct { int type, idx, val, base; } Src;
-enum { P_LX = B_COUNT, P_LY, P_RX, P_RY, P_R3, P_COUNT };
+enum { P_LX = B_COUNT, P_LY, P_RX, P_RY, P_R3, P_L3, P_COUNT };
 static const char *PNAME[P_COUNT] = { "up","down","left","right","a","b","x","y",
                                       "l1","r1","l2","r2","start","select","menu",
-                                      "lx","ly","rx","ry","r3" };
+                                      "lx","ly","rx","ry","r3","l3" };
 static Src pmap[P_COUNT];
 static int pad_learned, learn_force;
 static AudioConfig acfg = { 48000, 512, "auto", "auto" };
@@ -827,14 +828,16 @@ static void left_stick_tick(void)
 static void warp_click(void)
 {
     last_input_t = clock_now();
+    sticks_seen = 1;
     if (warp_held) { warp_held = 0; say("WARP LET GO"); }
-    else if (fabsf(warp_x) > 0.05f || fabsf(warp_y) > 0.05f) { warp_held = 1; say("WARP HELD - CLICK THE STICK AGAIN TO LET GO"); }
-    else say("WARP: PUSH THE RIGHT STICK. CLICK IT TO HOLD");
+    else if (fabsf(warp_x) > 0.05f || fabsf(warp_y) > 0.05f) { warp_held = 1; say("WARP HELD - CLICK A STICK AGAIN TO LET GO"); }
+    else say("WARP: PUSH THE RIGHT STICK. CLICK A STICK TO HOLD");
 }
 
 static float warp_tick(double now)
 {
     float wx = deadzone(stick_rx), wy = -deadzone(stick_ry);   /* up = wash, down = dark */
+    if (fabsf(stick_rx) > 0.3f || fabsf(stick_ry) > 0.3f || fabsf(stick_lx) > 0.3f || fabsf(stick_ly) > 0.3f) sticks_seen = 1;
     if (fabsf(wx) > 0.01f || fabsf(wy) > 0.01f) last_input_t = now;
     if (!warp_held) { warp_x = wx; warp_y = wy; }
     warp_set(warp_x, warp_y);
@@ -887,7 +890,7 @@ static void pad_raw_event(const SDL_Event *e)
         if (e->type == SDL_JOYBUTTONDOWN || e->type == SDL_JOYBUTTONUP) {
             if (m->type != SRC_BTN || m->idx != e->jbutton.button) continue;
             int down = e->type == SDL_JOYBUTTONDOWN;
-            if (p == P_R3) { if (down) warp_click(); }
+            if (p == P_R3 || p == P_L3) { if (down) warp_click(); }
             else if (p < B_COUNT) { if (down) press(p); else release(p); }
         } else if (e->type == SDL_JOYHATMOTION) {
             if (m->type != SRC_HAT || m->idx != e->jhat.hat || p >= B_COUNT) continue;
@@ -929,6 +932,7 @@ static int learn_pad(SDL_Joystick *joy)
         { P_LX, "LEFT STICK: PUSH RIGHT", 1, K_AXIS }, { P_LY, "LEFT STICK: PUSH DOWN", 1, K_AXIS },
         { P_RX, "RIGHT STICK: PUSH RIGHT", 1, K_AXIS }, { P_RY, "RIGHT STICK: PUSH DOWN", 1, K_AXIS },
         { P_R3, "CLICK THE RIGHT STICK", 1, K_BTN },
+        { P_L3, "CLICK THE LEFT STICK", 1, K_BTN },
     };
     const int total = (int)(sizeof(ST) / sizeof(ST[0]));
     int nax = SDL_JoystickNumAxes(joy);
@@ -1165,7 +1169,7 @@ int main(int argc, char **argv)
             case SDL_KEYDOWN: if (!e.key.repeat) press(key_to_btn(e.key.keysym.sym)); break;
             case SDL_KEYUP: release(key_to_btn(e.key.keysym.sym)); break;
             case SDL_CONTROLLERBUTTONDOWN:
-                if (e.cbutton.button == SDL_CONTROLLER_BUTTON_RIGHTSTICK) warp_click();
+                if (e.cbutton.button == SDL_CONTROLLER_BUTTON_RIGHTSTICK || e.cbutton.button == SDL_CONTROLLER_BUTTON_LEFTSTICK) warp_click();
                 else press(cbutton_to_btn(e.cbutton.button));
                 break;
             case SDL_CONTROLLERBUTTONUP: release(cbutton_to_btn(e.cbutton.button)); break;
@@ -1290,6 +1294,7 @@ int main(int argc, char **argv)
         ui.patch_sel = patch_sel;
         ui.help = help_on;
         ui.is_pi = platform_is_pi();
+        ui.sticks = sticks_seen || warp_held;
         ui.temp_c = chip_temp;
         ui.low_power = low_power;
         ui.slowed = slowed;

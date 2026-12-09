@@ -111,7 +111,7 @@ Right stick        WARP, like a Kaoss pad over the whole sound:
                    left slows it down like a tape winding down, right
                    speeds it up, up smears it into a wash, down darkens it.
                    Let go and it glides back to normal.
-Click right stick  hold the warp where it is; click again to let go
+Click either stick hold the warp where it is; click again to let go
 While you warp, a small pad at the top right shows the stick and the speed.
 
 VIEW

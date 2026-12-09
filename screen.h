@@ -36,6 +36,7 @@ typedef struct {
     int is_pi;              /* running on the Raspberry Pi box */
     float temp_c;           /* its chip, -1 unknown */
     int low_power, slowed;  /* the supply can't keep up / the chip is holding back */
+    int sticks;             /* the pad has sticks (Brick Pro, Xbox): the guide mentions WARP */
 } UiState;
 
 /* the naming keyboard: four rows of letters, then SPACE / DELETE / DONE */

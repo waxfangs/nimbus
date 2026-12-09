@@ -30,7 +30,8 @@ itself after a few seconds. It only asks once; the answers are kept in
 pad.cfg.
 
 If a button ever feels wrong, open RACK BUTTONS from the Apps menu to do it
-again.
+again. (After updating to 3.1, run it once more so RACK learns the left-stick
+click.)
 
 
 THE STICKS
@@ -43,7 +44,8 @@ RIGHT STICK  is WARP, like a Kaoss pad over the whole sound:
              up     smears it into a wash
              down   darkens it
              Let go and it glides back to normal.
-CLICK THE RIGHT STICK  holds the warp where it is; click again to let go.
+CLICK EITHER STICK  holds the warp where it is; click again to let go.
+             (The left one is easiest while your right thumb holds the warp.)
 
 A small pad appears at the top right while you warp, showing where the stick
 is and the tape speed.
@@ -54,7 +56,8 @@ Everything else is the same as the Brick: hold Select for the quick guide.
 IF SOMETHING'S NOT RIGHT
 ------------------------
 RACK keeps two notes in its folder on the card (Apps/RACK):
-  launch-log.txt   what the system looked like when RACK started
+  launch-log.txt   what the system looked like when RACK started, including
+                   anything that was still playing sound
   rack-log.txt     what RACK saw: the pad, the sound devices, any problems
 Send those and it can be fixed quickly.
 
