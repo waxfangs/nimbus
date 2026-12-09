@@ -51,10 +51,14 @@ jobs:
         with:
           name: rack-pi
           path: dist-pi
+      - uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm64
       - name: Tools for building a card image
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq qemu-user-static binfmt-support parted xz-utils e2fsprogs >/dev/null
+          sudo apt-get install -y -qq parted xz-utils e2fsprogs >/dev/null
+          cat /proc/sys/fs/binfmt_misc/qemu-aarch64 | head -5
           chmod +x dist-pi/rack/rack
       - name: Raspberry Pi OS Lite with RACK installed
         run: sudo bash pi/make-image.sh dist-pi/rack rack-pi.img.xz
