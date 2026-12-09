@@ -1,8 +1,8 @@
 #!/bin/bash
-# Builds rack-pi.img.xz: Raspberry Pi OS Lite (64-bit) with RACK installed,
+# Builds skiff-pi.img.xz: Raspberry Pi OS Lite (64-bit) with SKIFF installed,
 # ready to write to a card with Raspberry Pi Imager. Runs on the GitHub build
 # machine (Linux, as root, with qemu-user-static for running ARM programs).
-#     sudo bash pi/make-image.sh dist-pi/rack rack-pi.img.xz
+#     sudo bash pi/make-image.sh dist-pi/skiff skiff-pi.img.xz
 set -euo pipefail
 PKG="$(cd "$1" && pwd)"
 OUT="$(realpath -m "$2")"
@@ -45,32 +45,32 @@ rm -f "$MNT/etc/resolv.conf"
 cp -L /etc/resolv.conf "$MNT/etc/resolv.conf"
 [ -f /run/systemd/resolve/resolv.conf ] && cp /run/systemd/resolve/resolv.conf "$MNT/etc/resolv.conf"
 
-echo "== installing RACK"
-mkdir -p "$MNT/tmp/rack-install"
-cp -a "$PKG/." "$MNT/tmp/rack-install/"
+echo "== installing SKIFF"
+mkdir -p "$MNT/tmp/skiff-install"
+cp -a "$PKG/." "$MNT/tmp/skiff-install/"
 chroot "$MNT" /bin/bash -euxc '
     export DEBIAN_FRONTEND=noninteractive
     apt-get update -qq
-    sh /tmp/rack-install/install.sh
-    # a login for tinkering with a keyboard: rack / rack
-    if ! id rack >/dev/null 2>&1; then
-        useradd -m -s /bin/bash -G sudo,audio,video,input,plugdev rack
+    sh /tmp/skiff-install/install.sh
+    # a login for tinkering with a keyboard: skiff / skiff
+    if ! id skiff >/dev/null 2>&1; then
+        useradd -m -s /bin/bash -G sudo,audio,video,input,plugdev skiff
     fi
-    echo "rack:rack" | chpasswd
-    # no first-boot questions: the card starts straight into RACK
+    echo "skiff:skiff" | chpasswd
+    # no first-boot questions: the card starts straight into SKIFF
     systemctl disable userconfig.service 2>/dev/null || true
     systemctl mask userconfig.service 2>/dev/null || true
     apt-get clean
-    rm -rf /tmp/rack-install /var/lib/apt/lists/*
+    rm -rf /tmp/skiff-install /var/lib/apt/lists/*
 '
-echo "rack:$(openssl passwd -6 rack)" > "$MNT/boot/firmware/userconf.txt"
-echo "RACK $(cat "$PKG/VERSION" 2>/dev/null || echo '') built $(date -u +%Y-%m-%d)" > "$MNT/boot/firmware/rack-version.txt"
+echo "skiff:$(openssl passwd -6 skiff)" > "$MNT/boot/firmware/userconf.txt"
+echo "SKIFF $(cat "$PKG/VERSION" 2>/dev/null || echo '') built $(date -u +%Y-%m-%d)" > "$MNT/boot/firmware/skiff-version.txt"
 
 echo "== checking"
-test -x "$MNT/opt/rack/rack"
-test -L "$MNT/etc/systemd/system/multi-user.target.wants/rack.service"
-test -f "$MNT/boot/firmware/rack-controls.cfg"
-chroot "$MNT" /bin/sh -c 'ldd /opt/rack/rack' | tee "$WORK/ldd.txt"
+test -x "$MNT/opt/skiff/skiff"
+test -L "$MNT/etc/systemd/system/multi-user.target.wants/skiff.service"
+test -f "$MNT/boot/firmware/skiff-controls.cfg"
+chroot "$MNT" /bin/sh -c 'ldd /opt/skiff/skiff' | tee "$WORK/ldd.txt"
 ! grep -q "not found" "$WORK/ldd.txt"
 echo "-- cmdline.txt: $(cat "$MNT/boot/firmware/cmdline.txt")"
 echo "-- bootfs: $(ls "$MNT/boot/firmware" | grep -v '\.dtb$' | tr '\n' ' ')"

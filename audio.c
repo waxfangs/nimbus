@@ -1,4 +1,4 @@
-/* RACK - sound in and out */
+/* SKIFF - sound in and out */
 #include <SDL.h>
 #include <stdio.h>
 #include <stdlib.h>

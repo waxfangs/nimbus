@@ -1,10 +1,10 @@
-/* RACK - the effect chain: six slots in series, like a row of pedals.
+/* SKIFF - the effect chain: six slots in series, like a row of pedals.
  *
  * Threads: engine_process runs on the audio thread; everything else is called
  * from the main thread. Structural changes (new effect, reorder, patch load)
  * are made click-free by fading, then swapped under the audio lock. */
-#ifndef RACK_ENGINE_H
-#define RACK_ENGINE_H
+#ifndef SKIFF_ENGINE_H
+#define SKIFF_ENGINE_H
 #include "fx.h"
 
 #define NSLOTS 6

@@ -1,4 +1,4 @@
-/* RACK - log file */
+/* SKIFF - log file */
 #include <stdio.h>
 #include <stdarg.h>
 #include <unistd.h>

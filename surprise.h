@@ -1,6 +1,6 @@
-/* RACK - Surprise me: a random but musical chain, levelled like the presets */
-#ifndef RACK_SURPRISE_H
-#define RACK_SURPRISE_H
+/* SKIFF - Surprise me: a random but musical chain, levelled like the presets */
+#ifndef SKIFF_SURPRISE_H
+#define SKIFF_SURPRISE_H
 #include <stdio.h>
 #include "engine.h"
 

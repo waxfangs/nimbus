@@ -1,10 +1,10 @@
-/* RACK - VIEW: a tab of geometric pictures to watch while you play.
- * Thirteen styles drawn from the sound coming out of RACK. Made to be calm:
+/* SKIFF - VIEW: a tab of geometric pictures to watch while you play.
+ * Thirteen styles drawn from the sound coming out of SKIFF. Made to be calm:
  * nothing flashes, every pixel and every region of the screen can only change
  * brightness slowly (see view.c), motion is slow, and there are no big areas of
  * strong red. */
-#ifndef RACK_VIEW_H
-#define RACK_VIEW_H
+#ifndef SKIFF_VIEW_H
+#define SKIFF_VIEW_H
 #include <stdint.h>
 
 #define VIEW_STYLES 13

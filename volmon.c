@@ -1,4 +1,4 @@
-/* RACK - the volume watcher. A background thread (never the audio one) asks
+/* SKIFF - the volume watcher. A background thread (never the audio one) asks
  * the system for the volume a few times a second. Knulli may keep the volume
  * the buttons change in PipeWire (wpctl) or on the sound card (amixer), so at
  * first both are watched; once one of them moves, only that one is. */

@@ -1,4 +1,4 @@
-RACK
+SKIFF
 
 A pocket effects rack for the TrimUI Brick. Your synth goes in through a
 USB-C audio adapter, through a chain of up to six effects made for ambient,
@@ -6,7 +6,7 @@ drone and meditative music, and out to headphones or a speaker.
 
 CONNECTING
 Plug the USB-C audio adapter into the Brick. Synth out -> the adapter's
-input (pink). Headphones or speaker -> the adapter's output. Launch RACK.
+input (pink). Headphones or speaker -> the adapter's output. Launch SKIFF.
 The adapter can also be plugged in after launch. Start with the synth's
 volume low-ish and use L2 / R2 (input trim) so the IN meter stays out of
 the amber.
@@ -49,12 +49,12 @@ pulls its module out of the case, with a little screen showing the
 setting you're turning. New modules come from the catalogue, and your
 patches are kept on the MEMORY module.
 
-COMING FROM TACKLEBOX OR NIMBUS
-RACK is the new name for Tacklebox (and Nimbus before it). On its first
-launch it copies your patches and settings across from the old tacklebox
-(or nimbus) folder, so everything is where you left it. Once it's working
-you can delete Tacklebox.sh, Tacklebox.sh.keys and the tacklebox folder
-(and any Nimbus ones) from roms/ports.
+COMING FROM RACK, TACKLEBOX OR NIMBUS
+SKIFF is the new name for RACK (Tacklebox and Nimbus before that). On its
+first launch it copies your patches and settings across from the old rack
+(or tacklebox, or nimbus) folder, so everything is where you left it. Once
+it's working you can delete RACK.sh, RACK.sh.keys and the rack folder (and
+any Tacklebox or Nimbus ones) from roms/ports.
 
 CONTROLS
 Pick an effect in the chain, then decide what to do with it.
@@ -145,7 +145,7 @@ Y                   DRIFT: every few minutes it eases to a new style and
 L1 or B             back to the rack
 Start, L2 / R2 and the Select combos work as usual.
 
-Leave the rack alone for 3 minutes and RACK eases into VIEW by itself; any
+Leave the rack alone for 3 minutes and SKIFF eases into VIEW by itself; any
 button brings the rack back. Change the minutes (or 0 for never) with
 view_idle_minutes in controls.cfg. The style, colours and drift are
 remembered.
@@ -268,10 +268,10 @@ effects in a sensible order, levelled like the presets. Press X again for
 another; Y saves one you like. Until saved it shows as NEW at the top.
 
 If you had saved your own patches into slots that now hold presets (1-50),
-they are moved up to 51 and beyond (RACK tells you where when it starts)
+they are moved up to 51 and beyond (SKIFF tells you where when it starts)
 and the presets take their place. Nothing of yours is deleted.
 
-Patches live in patches.txt (plain text, safe to back up). RACK also
+Patches live in patches.txt (plain text, safe to back up). SKIFF also
 remembers exactly where you left off in state.txt.
 
 SETTINGS
@@ -281,20 +281,20 @@ how long before VIEW comes on by itself, and the volume pop-up.
 VOLUME CUE
 When you use the Brick's volume buttons, a small volume bar pops up at the
 top and fades away, like the one in Knulli's menus. Knulli handles those
-buttons itself, so RACK watches the volume instead; rack-log.txt notes
+buttons itself, so SKIFF watches the volume instead; skiff-log.txt notes
 which volume it found to follow. Turn it off with volume_popup = 0 in
 controls.cfg.
 The battery level shows at the top right (+ while charging, amber when low).
 
 OUTPUT
 Select + Y steps through ADAPTER (headphones or a speaker), LINE OUT (the
-same jack, for an iPad or recorder) and BRICK (its own speaker). RACK
+same jack, for an iPad or recorder) and BRICK (its own speaker). SKIFF
 remembers the choice. If the adapter is unplugged it falls back to the
 speaker, and goes back to the adapter when it returns.
 
 INTO AN IPAD OR A RECORDER
 Choose LINE OUT. It turns the adapter's own volume all the way up, so the
-level is the same every time, and RACK's output LEVEL (Select + L2/R2)
+level is the same every time, and SKIFF's output LEVEL (Select + L2/R2)
 becomes the only level control. The volume you had is put back when you
 switch to ADAPTER or BRICK. Don't use LINE OUT into headphones: it's loud.
 
@@ -302,7 +302,7 @@ Setting the level: play the loudest part of your patch and watch PEAK at the
 top (it shows how close the output is to the top, in dB; 0 is the most).
 Somewhere around -12 to -6 is good. If it turns amber, bring LEVEL down a
 little. Then set the input gain on the iPad or recorder so it peaks a little
-below its own maximum. RACK has a soft limiter, so it never clips, but
+below its own maximum. SKIFF has a soft limiter, so it never clips, but
 leaving a little room sounds best.
 
 Cables: the adapter's headphone jack carries a stereo line signal. A
@@ -315,4 +315,4 @@ Hum: if you hear a hum or buzz, it's usually from both devices being on
 chargers. Run the Brick on battery, or put a ground-loop isolator (a small,
 cheap plug-in) between the two.
 
-If something's wrong, send rack-log.txt from this folder.
+If something's wrong, send skiff-log.txt from this folder.

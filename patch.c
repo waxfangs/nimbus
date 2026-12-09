@@ -1,4 +1,4 @@
-/* RACK - patches */
+/* SKIFF - patches */
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
@@ -56,7 +56,7 @@ static void save_file(void)
     snprintf(tmp, sizeof(tmp), "%s.tmp", file_path);
     FILE *f = fopen(tmp, "w");
     if (!f) return;
-    fprintf(f, "# RACK patches. slotN = effect on/off, then each setting as a knob position 0..1\n");
+    fprintf(f, "# SKIFF patches. slotN = effect on/off, then each setting as a knob position 0..1\n");
     fprintf(f, "version %d\n", file_version);
     for (int i = 0; i < NPATCHES; i++) {
         const Patch *p = &patches[i];

@@ -1,6 +1,6 @@
-/* RACK - software drawing into a 512x384 ARGB framebuffer (shown 2x on the Brick) */
-#ifndef RACK_DRAW_H
-#define RACK_DRAW_H
+/* SKIFF - software drawing into a 512x384 ARGB framebuffer (shown 2x on the Brick) */
+#ifndef SKIFF_DRAW_H
+#define SKIFF_DRAW_H
 #include <stdint.h>
 
 #define SCR_W 512

@@ -1,8 +1,8 @@
-/* RACK - small DSP building blocks shared by every effect.
+/* SKIFF - small DSP building blocks shared by every effect.
  * Everything here is allocation-free except delay_init/delay_free, which are
  * only ever called from the main thread (when an effect is created). */
-#ifndef RACK_DSP_H
-#define RACK_DSP_H
+#ifndef SKIFF_DSP_H
+#define SKIFF_DSP_H
 #include <math.h>
 #include <stdint.h>
 #include <string.h>

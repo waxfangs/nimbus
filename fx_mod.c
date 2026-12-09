@@ -1,4 +1,4 @@
-/* RACK - modulation: CHORUS, TIDE, PHASER, TREMOLO, FLANGER, VIBRATO, ROTARY, ORBIT, ENSEMBLE, FREQ SHIFT, THROB */
+/* SKIFF - modulation: CHORUS, TIDE, PHASER, TREMOLO, FLANGER, VIBRATO, ROTARY, ORBIT, ENSEMBLE, FREQ SHIFT, THROB */
 #include <stdlib.h>
 #include "fx.h"
 #include "dsp.h"

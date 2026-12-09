@@ -1,6 +1,6 @@
 [Unit]
-Description=RACK effects box
-# RACK takes over the screen, so the text login on it steps aside
+Description=SKIFF effects box
+# SKIFF takes over the screen, so the text login on it steps aside
 Conflicts=getty@tty1.service
 After=getty@tty1.service systemd-user-sessions.service sound.target
 # keep trying, e.g. if the screen is plugged in after power-on
@@ -8,15 +8,15 @@ StartLimitIntervalSec=0
 
 [Service]
 Type=simple
-WorkingDirectory=/opt/rack
+WorkingDirectory=/opt/skiff
 Environment=SDL_VIDEODRIVER=kmsdrm
 Environment=SDL_AUDIODRIVER=alsa
 Environment=HOME=/root
-# a new RACK copied to the card's bootfs drive (rack-update) is put in place first
-ExecStartPre=-/bin/sh /opt/rack/rack-before.sh
-ExecStart=/opt/rack/rack
+# a new SKIFF copied to the card's bootfs drive (skiff-update) is put in place first
+ExecStartPre=-/bin/sh /opt/skiff/skiff-before.sh
+ExecStart=/opt/skiff/skiff
 # 10 = "power off" from Select + Start; 0 = quit to the text login; a crash restarts
-ExecStopPost=-/bin/sh /opt/rack/rack-after.sh
+ExecStopPost=-/bin/sh /opt/skiff/skiff-after.sh
 Restart=on-failure
 RestartSec=3
 RestartPreventExitStatus=10

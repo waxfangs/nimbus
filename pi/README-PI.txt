@@ -1,8 +1,8 @@
-RACK ON THE RASPBERRY PI BOX
+SKIFF ON THE RASPBERRY PI BOX
 ============================
 
-The same RACK as on the Brick - every effect, preset, VIEW style and patch -
-running on a Raspberry Pi 4. It turns on straight into RACK and powers off
+The same SKIFF as on the Brick - every effect, preset, VIEW style and patch -
+running on a Raspberry Pi 4. It turns on straight into SKIFF and powers off
 from the controller.
 
 
@@ -16,15 +16,15 @@ WHAT YOU NEED
   controller (or any USB game controller, or a USB keyboard)
 
 
-PUTTING RACK ON THE CARD (once)
+PUTTING SKIFF ON THE CARD (once)
 -------------------------------
-1. On GitHub, open the RACK project, then Actions, then the newest
-   "Build RACK" run with a green tick. Under Artifacts, download
-   rack-pi-image. Unzip it: inside is rack-pi.img.xz (leave that as it is).
+1. On GitHub, open the SKIFF project, then Actions, then the newest
+   "Build SKIFF" run with a green tick. Under Artifacts, download
+   skiff-pi-image. Unzip it: inside is skiff-pi.img.xz (leave that as it is).
 
 2. Install Raspberry Pi Imager on your computer (raspberrypi.com/software).
    - Device: Raspberry Pi 4
-   - Operating system: scroll down to "Use custom" and pick rack-pi.img.xz
+   - Operating system: scroll down to "Use custom" and pick skiff-pi.img.xz
    - Storage: your microSD card
    When it asks about OS customisation settings, choose NO.
    Write the card, then take it out.
@@ -39,7 +39,7 @@ FIRST POWER-ON
    end into the monitor.
 4. Power in last. The first start takes a minute or two (the card is set up
    to use all its space, and the Pi may restart once by itself). After that,
-   RACK comes up in about 20 seconds.
+   SKIFF comes up in about 20 seconds.
 
 Synth into the adapter, headphones out of the adapter, same as on the Brick.
 
@@ -66,11 +66,11 @@ back. Click the right stick to hold the warp where it is.
 
 POWERING OFF
 ------------
-Select + Start (View + Menu), then A. RACK saves everything and the Pi shuts
+Select + Start (View + Menu), then A. SKIFF saves everything and the Pi shuts
 down. Wait until the green light on the Pi stops flickering (about 10
 seconds), then unplug.
 
-Pulling the power while RACK is running is usually fine (it saves your
+Pulling the power while SKIFF is running is usually fine (it saves your
 settings every few seconds), but powering off first is kinder to the card.
 
 
@@ -78,7 +78,7 @@ THE CHIP'S HEALTH
 -----------------
 Top right, where the Brick shows its battery, the Pi box shows its chip's
 temperature (CHIP). Around 40-60C is normal.
-- Amber: getting hot. RACK warns you if the Pi starts slowing itself down.
+- Amber: getting hot. SKIFF warns you if the Pi starts slowing itself down.
 - POWER LOW: the charger or power bank can't keep up. Use one that gives
   3A / 15W or more - a weak one causes crackles and restarts.
 The quick guide shows the same at the bottom.
@@ -87,30 +87,30 @@ The quick guide shows the same at the bottom.
 SETTINGS
 --------
 Put the card in your computer: a small drive called "bootfs" appears. On it,
-rack-controls.cfg holds RACK's settings (sound buffer, button labels, VIEW
+skiff-controls.cfg holds SKIFF's settings (sound buffer, button labels, VIEW
 timing). Edit it with any text editor; changes take effect at the next
 power-on. Your patches stay safely on the Pi's side of the card.
 
-After RACK stops, a copy of its log (rack-log.txt) is also put on bootfs,
+After SKIFF stops, a copy of its log (skiff-log.txt) is also put on bootfs,
 handy if something needs looking into.
 
 
-UPDATING RACK
+UPDATING SKIFF
 -------------
 Without rewriting the card (your patches are kept):
-1. On GitHub, download the rack-pi artifact from the newest run and unzip it.
+1. On GitHub, download the skiff-pi artifact from the newest run and unzip it.
 2. Put the card in your computer. On the bootfs drive, make a folder named
-   rack-update and copy everything from the unzipped "rack" folder into it.
-3. Card back in the Pi, power on. RACK installs the update and removes the
+   skiff-update and copy everything from the unzipped "skiff" folder into it.
+3. Card back in the Pi, power on. SKIFF installs the update and removes the
    folder.
 
 
 IF SOMETHING'S NOT RIGHT
 ------------------------
 - No picture: try the other micro-HDMI port, and check the monitor's input.
-  RACK keeps trying, so a screen plugged in later still works.
-- Crackles: in rack-controls.cfg, change buffer = 256 to buffer = 512.
+  SKIFF keeps trying, so a screen plugged in later still works.
+- Crackles: in skiff-controls.cfg, change buffer = 256 to buffer = 512.
 - The controller does nothing: use its USB cable. (Wireless pairing is
   coming in a later update.)
-- A keyboard's Esc key quits RACK to a text login (user rack, password
-  rack); type  sudo reboot  to go back into RACK.
+- A keyboard's Esc key quits SKIFF to a text login (user skiff, password
+  skiff); type  sudo reboot  to go back into SKIFF.

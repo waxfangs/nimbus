@@ -1,4 +1,4 @@
-name: Build RACK
+name: Build SKIFF
 
 on:
   push:
@@ -24,7 +24,7 @@ jobs:
         run: sh build-docker.sh
       - uses: actions/upload-artifact@v4
         with:
-          name: rack-knulli-port
+          name: skiff-knulli-port
           path: dist/ports
 
   build-pi:
@@ -39,7 +39,7 @@ jobs:
         run: sh pi/build-docker.sh
       - uses: actions/upload-artifact@v4
         with:
-          name: rack-pi
+          name: skiff-pi
           path: dist-pi
 
   image-pi:
@@ -49,7 +49,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: rack-pi
+          name: skiff-pi
           path: dist-pi
       - uses: docker/setup-qemu-action@v3
         with:
@@ -59,13 +59,13 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq parted xz-utils e2fsprogs >/dev/null
           cat /proc/sys/fs/binfmt_misc/qemu-aarch64 | head -5
-          chmod +x dist-pi/rack/rack
-      - name: Raspberry Pi OS Lite with RACK installed
-        run: sudo bash pi/make-image.sh dist-pi/rack rack-pi.img.xz
+          chmod +x dist-pi/skiff/skiff
+      - name: Raspberry Pi OS Lite with SKIFF installed
+        run: sudo bash pi/make-image.sh dist-pi/skiff skiff-pi.img.xz
       - uses: actions/upload-artifact@v4
         with:
-          name: rack-pi-image
-          path: rack-pi.img.xz
+          name: skiff-pi-image
+          path: skiff-pi.img.xz
           compression-level: 0
 
   build-trimui:
@@ -80,9 +80,9 @@ jobs:
         run: sh trimui/build-docker.sh
       - name: Check which system libraries it needs
         run: |
-          echo "newest glibc symbol: $(objdump -T dist-trimui/Apps/RACK/rack 2>/dev/null | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1)"
-          objdump -p dist-trimui/Apps/RACK/rack | grep NEEDED || true
+          echo "newest glibc symbol: $(objdump -T dist-trimui/Apps/SKIFF/skiff 2>/dev/null | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1)"
+          objdump -p dist-trimui/Apps/SKIFF/skiff | grep NEEDED || true
       - uses: actions/upload-artifact@v4
         with:
-          name: rack-trimui-stock
+          name: skiff-trimui-stock
           path: dist-trimui

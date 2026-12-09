@@ -1,4 +1,4 @@
-/* RACK - batch 5. Ideas from favourite pedals: CASCADE (Meris Hedra), LAYERS (tape
+/* SKIFF - batch 5. Ideas from favourite pedals: CASCADE (Meris Hedra), LAYERS (tape
  * loops), SPLIT TREM (harmonic tremolo), SLICER (Boss Slicer), MICRO LOOP (Chase
  * Bliss MOOD), ARPEGGIO (Hologram Dream Sequence), BRAKE (tape stop), SHADOW
  * (Meris Enzo / EQD Data Corrupter). And some that don't exist as pedals:

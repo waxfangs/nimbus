@@ -1,7 +1,7 @@
 #!/bin/sh
-# Installs RACK on Raspberry Pi OS Lite (64-bit), so the Pi turns on straight
-# into RACK. The ready-made card image already has this done; this is for
-# putting RACK on a card you set up yourself:
+# Installs SKIFF on Raspberry Pi OS Lite (64-bit), so the Pi turns on straight
+# into SKIFF. The ready-made card image already has this done; this is for
+# putting SKIFF on a card you set up yourself:
 #     sudo sh install.sh
 # Run it again any time to update; your patches and settings are kept.
 set -e
@@ -10,26 +10,37 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 BOOT=/boot/firmware
 [ -d "$BOOT" ] || BOOT=/boot
 
-echo "RACK: installing the libraries it needs"
+echo "SKIFF: installing the libraries it needs"
 apt-get install -y --no-install-recommends libsdl2-2.0-0 alsa-utils
 
-echo "RACK: copying to /opt/rack"
-mkdir -p /opt/rack
-cp "$HERE/rack" /opt/rack/rack.new && chmod +x /opt/rack/rack.new && mv /opt/rack/rack.new /opt/rack/rack
-for f in README.txt README-PI.txt rack-before.sh rack-after.sh; do
-    [ -f "$HERE/$f" ] && cp "$HERE/$f" /opt/rack/
+echo "SKIFF: copying to /opt/skiff"
+mkdir -p /opt/skiff
+cp "$HERE/skiff" /opt/skiff/skiff.new && chmod +x /opt/skiff/skiff.new && mv /opt/skiff/skiff.new /opt/skiff/skiff
+for f in README.txt README-PI.txt skiff-before.sh skiff-after.sh; do
+    [ -f "$HERE/$f" ] && cp "$HERE/$f" /opt/skiff/
 done
-cp "$HERE/controls.cfg" /opt/rack/controls.default.cfg
+cp "$HERE/controls.cfg" /opt/skiff/controls.default.cfg
 
-# Settings live on the bootfs drive (rack-controls.cfg), so any computer can edit them.
-[ -f "$BOOT/rack-controls.cfg" ] || cp "$HERE/controls.cfg" "$BOOT/rack-controls.cfg"
-ln -sf "$BOOT/rack-controls.cfg" /opt/rack/controls.cfg
+# Coming from RACK (the old name)? Bring patches and settings across, once,
+# and stop the old one starting at power-on.
+if [ -d /opt/rack ]; then
+    for f in patches.txt state.txt pad.cfg; do
+        [ -f /opt/rack/$f ] && [ ! -f /opt/skiff/$f ] && cp /opt/rack/$f /opt/skiff/$f
+    done
+    [ -f "$BOOT/rack-controls.cfg" ] && [ ! -f "$BOOT/skiff-controls.cfg" ] && mv "$BOOT/rack-controls.cfg" "$BOOT/skiff-controls.cfg"
+    systemctl disable rack.service 2>/dev/null
+    rm -f /etc/systemd/system/rack.service
+fi
 
-echo "RACK: starting at power-on"
-cp "$HERE/rack.service" /etc/systemd/system/rack.service
-systemctl enable rack.service
+# Settings live on the bootfs drive (skiff-controls.cfg), so any computer can edit them.
+[ -f "$BOOT/skiff-controls.cfg" ] || cp "$HERE/controls.cfg" "$BOOT/skiff-controls.cfg"
+ln -sf "$BOOT/skiff-controls.cfg" /opt/skiff/controls.cfg
 
-# A quiet start: no scrolling text or blinking cursor before RACK appears.
+echo "SKIFF: starting at power-on"
+cp "$HERE/skiff.service" /etc/systemd/system/skiff.service
+systemctl enable skiff.service
+
+# A quiet start: no scrolling text or blinking cursor before SKIFF appears.
 CMD="$BOOT/cmdline.txt"
 if [ -f "$CMD" ]; then
     for opt in quiet loglevel=3 logo.nologo vt.global_cursor_default=0; do
@@ -38,4 +49,4 @@ if [ -f "$CMD" ]; then
 fi
 
 echo
-echo "RACK is installed. Restart the Pi (sudo reboot) and it comes up in RACK."
+echo "SKIFF is installed. Restart the Pi (sudo reboot) and it comes up in SKIFF."

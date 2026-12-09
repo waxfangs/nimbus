@@ -1,6 +1,6 @@
 {
-    "label": "RACK BUTTONS",
+    "label": "SKIFF BUTTONS",
     "icon": "icon.png",
     "launch": "launch.sh",
-    "description": "Set up RACK's buttons again"
+    "description": "Set up SKIFF's buttons again"
 }

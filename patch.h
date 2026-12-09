@@ -1,8 +1,8 @@
-/* RACK - patches: saved chains (effects, order, on/off, every setting).
+/* SKIFF - patches: saved chains (effects, order, on/off, every setting).
  * Stored in patches.txt as plain text so they can be backed up or edited on a PC.
  * Effects are stored by their key, so adding new effects never breaks old patches. */
-#ifndef RACK_PATCH_H
-#define RACK_PATCH_H
+#ifndef SKIFF_PATCH_H
+#define SKIFF_PATCH_H
 #include <stdio.h>
 #include "engine.h"
 

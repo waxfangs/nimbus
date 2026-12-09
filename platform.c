@@ -1,4 +1,4 @@
-/* RACK - which machine it is running on, and how that machine is doing. */
+/* SKIFF - which machine it is running on, and how that machine is doing. */
 #include "platform.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -22,7 +22,7 @@ int platform_is_pi(void)
 {
     static int known = -1;
     if (known >= 0) return known;
-    const char *env = getenv("RACK_PLATFORM");
+    const char *env = getenv("SKIFF_PLATFORM");
     if (env && *env) return known = !strcasecmp(env, "pi");
     char model[128];
     known = read_text("/proc/device-tree/model", model, sizeof(model)) && strstr(model, "Raspberry Pi") != NULL;

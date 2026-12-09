@@ -1,9 +1,9 @@
-/* RACK - which machine it is running on, and how that machine is doing.
+/* SKIFF - which machine it is running on, and how that machine is doing.
  * The same program runs on the TrimUI Brick and on a Raspberry Pi box; the
  * few things that differ (names of the outputs, power off, the chip's health)
- * ask here. RACK_PLATFORM=pi or =brick in the environment overrides the guess. */
-#ifndef RACK_PLATFORM_H
-#define RACK_PLATFORM_H
+ * ask here. SKIFF_PLATFORM=pi or =brick in the environment overrides the guess. */
+#ifndef SKIFF_PLATFORM_H
+#define SKIFF_PLATFORM_H
 
 int platform_is_pi(void);
 

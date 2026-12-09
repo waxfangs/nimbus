@@ -1,4 +1,4 @@
-/* RACK - what's on the screen.
+/* SKIFF - what's on the screen.
  * A small modular case: your sound comes in through the IN module, runs down
  * patch cables through six effect modules and leaves through OUT. Adjusting an
  * effect pulls its module out of the case; new modules come from the catalogue;
@@ -470,7 +470,7 @@ static void cable(float x0, float y0, float x1, float y1, Col c, float sag)
 static int slot_x(int i) { return X0 + IN_W + i * SLOT_W; }
 
 /* the whole row: IN, the six slots, OUT, and the cables between them */
-static void rack_row(const UiState *u)
+static void skiff_row(const UiState *u)
 {
     int focus = u->mode == M_CHAIN || u->mode == M_MENU || u->mode == M_MOVE;
     float mute = u->muted ? 0.f : 1.f;
@@ -1045,7 +1045,7 @@ void screen_draw(uint32_t *fb, const UiState *u)
         /* the case behind barely changes: draw it (dimmed) twice a second, not every frame */
         if (u->mode != last_mode || u->t - under_t > 0.5 || u->t < under_t) {
             start_frame(under);
-            rack_row(u);
+            skiff_row(u);
             dim_case(0.6f);
             under_t = u->t;
         }
@@ -1057,7 +1057,7 @@ void screen_draw(uint32_t *fb, const UiState *u)
         picker(u);
         header(u);
     } else {
-        if (!overlay || !under) { rack_row(u); if (overlay) dim_case(0.6f); }
+        if (!overlay || !under) { skiff_row(u); if (overlay) dim_case(0.6f); }
         header(u);
         if (u->mode == M_SETTINGS) settings(u);
         else if (u->mode == M_PATCHES) memory(u);
@@ -1096,20 +1096,22 @@ void screen_splash(uint32_t *fb, double t, const char *status, int brightness)
 {
     float tt = (float)t;
     start_frame(fb);
-    int px = X0 + 180, pw = 120;
+    int px = X0 + 170, pw = 140;
     for (int i = 0; i < 8; i++) {
         int x = X0 + i * 60, w = 60;
-        if (x + w > px && x < px + pw) continue;
+        if (x >= px && x + w <= px + pw) continue;   /* fully behind the title module */
         blank_module(x, MOD_Y, w, MOD_H, 0, 0);
         float on = fminf(1.f, fmaxf(0.f, (tt - 0.25f - 0.12f * (float)i) * 5.f));
-        led((float)(x + w / 2), (float)(MOD_Y + 30), i % 3 == 0 ? GREEN : i % 3 == 1 ? AMBER : RED, on);
+        float lx = (float)(x + w / 2);
+        if (lx > px - 6 && lx < px + pw + 6) lx = x < px ? (float)(x + (px - x) / 2) : (float)(px + pw + (x + w - px - pw) / 2);
+        led(lx, (float)(MOD_Y + 30), i % 3 == 0 ? GREEN : i % 3 == 1 ? AMBER : RED, on);
     }
     const Style *st = &RS[UTIL];
     faceplate(px, MOD_Y, pw, MOD_H, st);
     screw((float)px + 7, (float)MOD_Y - 6);
     screw((float)(px + pw - 8), (float)(MOD_Y + MOD_H + 6));
     float tin = fminf(1.f, fmaxf(0.f, (tt - 0.1f) / 0.5f));
-    dr_text_c(px + pw / 2, MOD_Y + 84, "RACK", 4, SILK, tin);
+    dr_text_c(px + pw / 2, MOD_Y + 84, "SKIFF", 4, SILK, tin);
     dr_blend(px + pw / 2 - 22, MOD_Y + 118, 44, 2, ORANGE, tin);
     dr_text_c(px + pw / 2, MOD_Y + 128, "EFFECTS FOR", 1, GREY, tin);
     dr_text_c(px + pw / 2, MOD_Y + 140, "SYNTHESIZERS", 1, GREY, tin);
@@ -1201,7 +1203,7 @@ void screen_warp(uint32_t *fb, float x, float y, const char *mode, const char *r
     }
 }
 
-/* ---------- teaching RACK the buttons (a pad it doesn't know) ---------- */
+/* ---------- teaching SKIFF the buttons (a pad it doesn't know) ---------- */
 
 void screen_learn(uint32_t *fb, const char *prompt, int step, int total, int skip_in, const char *note)
 {
@@ -1210,7 +1212,7 @@ void screen_learn(uint32_t *fb, const char *prompt, int step, int total, int ski
     const Style *st = &RS[UTIL];
     int w = 420, h = 220, x = SCR_W / 2 - w / 2, y = SCR_H / 2 - h / 2;
     big_module(x, y, w, h, st, "BUTTON SETUP", 1);
-    dr_text_c(SCR_W / 2, y + 40, "RACK DOESN'T KNOW THIS PAD YET. ONE AT A TIME:", 1, SILK, 0.85f);
+    dr_text_c(SCR_W / 2, y + 40, "SKIFF DOESN'T KNOW THIS PAD YET. ONE AT A TIME:", 1, SILK, 0.85f);
     int ps = dr_text_w(prompt, 3) > w - 40 ? 2 : 3;
     glow_text(SCR_W / 2 - dr_text_w(prompt, ps) / 2, y + 86 - ps * 3, prompt, ps, ORANGE, 1.f);
     dr_text_c(SCR_W / 2, y + 86 - ps * 3, prompt, ps, ORANGE, 1.f);

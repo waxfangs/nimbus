@@ -1,4 +1,4 @@
-/* RACK - battery level */
+/* SKIFF - battery level */
 #include <stdio.h>
 #include <string.h>
 #include <dirent.h>

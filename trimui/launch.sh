@@ -1,16 +1,24 @@
 #!/bin/sh
-# RACK on the stock TrimUI system (Brick Pro, Brick, Smart Pro).
-# Everything RACK writes (patches, settings, logs) stays in this folder.
+# SKIFF on the stock TrimUI system (Brick Pro, Brick, Smart Pro).
+# Everything SKIFF writes (patches, settings, logs) stays in this folder.
 DIR="$(cd "$(dirname "$0")" && pwd)"
 cd "$DIR" || exit 1
-export RACK_PLATFORM=trimui-stock
+export SKIFF_PLATFORM=trimui-stock
 export LD_LIBRARY_PATH="$DIR/lib:/usr/trimui/lib:/usr/lib:$LD_LIBRARY_PATH"
 export HOME="$DIR"
-chmod +x ./rack 2>/dev/null
+chmod +x ./skiff 2>/dev/null
+
+# Coming from RACK (the old name)? Bring patches, settings and buttons across, once.
+if [ -d "$DIR/../RACK" ] && [ ! -f "$DIR/.moved-from-rack" ]; then
+    for f in patches.txt state.txt pad.cfg controls.cfg; do
+        [ -f "$DIR/../RACK/$f" ] && cp "$DIR/../RACK/$f" "$DIR/$f"
+    done
+    touch "$DIR/.moved-from-rack"
+fi
 
 # A note of what this system looks like, for when something needs fixing.
 {
-    echo "=== RACK launch $(date)"
+    echo "=== SKIFF launch $(date)"
     uname -a
     echo "--- sound cards"; cat /proc/asound/cards
     echo "--- SDL"; ls -l /usr/lib/libSDL2* /usr/trimui/lib/libSDL2* 2>&1
@@ -27,6 +35,6 @@ chmod +x ./rack 2>/dev/null
     done
 } > launch-log.txt 2>&1
 
-./rack >> launch-log.txt 2>&1
+./skiff >> launch-log.txt 2>&1
 echo "=== exit $?" >> launch-log.txt
 sync

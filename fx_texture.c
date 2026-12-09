@@ -1,4 +1,4 @@
-/* RACK - texture: TAPE AGE, BITCRUSH, VINYL DUST, RADIO, WARMTH, FUZZ, OCEAN */
+/* SKIFF - texture: TAPE AGE, BITCRUSH, VINYL DUST, RADIO, WARMTH, FUZZ, OCEAN */
 #include <stdlib.h>
 #include "fx.h"
 #include "dsp.h"

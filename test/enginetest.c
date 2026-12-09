@@ -1,4 +1,4 @@
-/* RACK - offline chain test: every factory patch, switching, trails, freeze, reorder.
+/* SKIFF - offline chain test: every factory patch, switching, trails, freeze, reorder.
  * Build and run on a PC:  make test */
 #include <stdio.h>
 #include <stdlib.h>
@@ -42,9 +42,9 @@ static void run(float seconds, int with_input)
 
 int main(void)
 {
-    unlink("/tmp/rack-test-patches.txt");
+    unlink("/tmp/skiff-test-patches.txt");
     engine_init(SR);
-    patch_init("/tmp/rack-test-patches.txt");
+    patch_init("/tmp/skiff-test-patches.txt");
     int fails = 0;
 
     for (int i = 0; i < NPATCHES; i++) {
@@ -103,7 +103,7 @@ int main(void)
     SlotSpec cur[NSLOTS];
     engine_get(cur);
     patch_store(40, cur, NULL, 0.f);
-    patch_init("/tmp/rack-test-patches.txt");
+    patch_init("/tmp/skiff-test-patches.txt");
     printf("  saved as '%s', reloads identical: %s\n", patch_get(40)->name, patch_same(patch_get(40), cur) ? "yes" : "NO");
     fails += !patch_same(patch_get(40), cur);
 

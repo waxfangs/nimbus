@@ -1,4 +1,4 @@
-/* RACK - delays: TAPE ECHO, REVERSE, PING-PONG, BLUR ECHO, MULTI-TAP, PITCH ECHO, DUB ECHO, DUCK ECHO */
+/* SKIFF - delays: TAPE ECHO, REVERSE, PING-PONG, BLUR ECHO, MULTI-TAP, PITCH ECHO, DUB ECHO, DUCK ECHO */
 #include <stdlib.h>
 #include "fx.h"
 #include "dsp.h"

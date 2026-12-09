@@ -1,4 +1,4 @@
-/* RACK - WARP: the right stick as a Kaoss-style pad over the whole sound.
+/* SKIFF - WARP: the right stick as a Kaoss-style pad over the whole sound.
  *
  * TAPE (left/right): every sample goes into a long ring buffer; a read head
  * follows it at a variable speed. Slower than 1 and it falls behind (the

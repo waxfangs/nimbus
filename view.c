@@ -1,4 +1,4 @@
-/* RACK - VIEW: thirteen geometric pictures drawn from the sound.
+/* SKIFF - VIEW: thirteen geometric pictures drawn from the sound.
  *
  * Every style reads the sound as 32 pitch ranges, each scaled to its own recent
  * loudest, so a quiet pad moves the picture as clearly as a loud one, and
@@ -590,7 +590,7 @@ static void bar(const ViewUi *u)
         snprintf(b, sizeof(b), "%s%s", VIEW_PALETTE_NAMES[u->palette], u->drift ? "   DRIFT" : "");
         dr_text(12, 20, b, 1, col(232, 232, 236), 0.5f * a);
         for (int y = SCR_H - 26; y < SCR_H; y++) dr_blend(0, y, SCR_W, 1, col(0, 0, 0), 0.5f * a * (float)(y - (SCR_H - 26)) / 26.f);
-        dr_text_c(SCR_W / 2, SCR_H - 13, G_LEFT G_RIGHT " STYLE   " G_UP G_DOWN " COLOUR   Y DRIFT   A HIDE   L1 RACK", 1, col(232, 232, 236), 0.75f * a);
+        dr_text_c(SCR_W / 2, SCR_H - 13, G_LEFT G_RIGHT " STYLE   " G_UP G_DOWN " COLOUR   Y DRIFT   A HIDE   L1 SKIFF", 1, col(232, 232, 236), 0.75f * a);
     }
     if (u->toast && u->toast[0] && u->toast_a > 0) dr_text_c(SCR_W / 2, SCR_H - 30, u->toast, 1, col(255, 220, 150), u->toast_a);
     if (u->muted) {

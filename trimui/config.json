@@ -1,5 +1,5 @@
 {
-    "label": "RACK",
+    "label": "SKIFF",
     "icon": "icon.png",
     "launch": "launch.sh",
     "description": "Effects rack: synth in, ambient effects out"

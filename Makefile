@@ -16,29 +16,29 @@ UI   = screen.c view.c draw.c
 SRC  = main.c audio.c log.c battery.c surprise.c linemix.c volmon.c platform.c $(UI) $(CORE)
 HDR  = $(wildcard *.h)
 
-rack: $(SRC) $(HDR)
+skiff: $(SRC) $(HDR)
 > $(CC) $(CFLAGS) $(SDL_CFLAGS) -o $@ $(SRC) $(SDL_LIBS) -lm -lpthread
 
-port: rack
-> rm -rf dist && mkdir -p dist/ports/rack
-> cp RACK.sh RACK.sh.keys dist/ports/
-> cp rack controls.cfg README.txt dist/ports/rack/
-> chmod +x dist/ports/RACK.sh dist/ports/rack/rack
+port: skiff
+> rm -rf dist && mkdir -p dist/ports/skiff
+> cp SKIFF.sh SKIFF.sh.keys dist/ports/
+> cp skiff controls.cfg README.txt dist/ports/skiff/
+> chmod +x dist/ports/SKIFF.sh dist/ports/skiff/skiff
 
 # The Raspberry Pi box: the program, its settings and the pieces that start it at power-on
-pi: rack
-> rm -rf dist-pi && mkdir -p dist-pi/rack
-> cp rack README.txt pi/README-PI.txt pi/install.sh pi/rack.service pi/rack-before.sh pi/rack-after.sh dist-pi/rack/
-> cp pi/controls.cfg dist-pi/rack/controls.cfg
-> sed -n 's/^#define VERSION "\(.*\)"/\1/p' main.c > dist-pi/rack/VERSION
-> chmod +x dist-pi/rack/rack dist-pi/rack/install.sh
+pi: skiff
+> rm -rf dist-pi && mkdir -p dist-pi/skiff
+> cp skiff README.txt pi/README-PI.txt pi/install.sh pi/skiff.service pi/skiff-before.sh pi/skiff-after.sh dist-pi/skiff/
+> cp pi/controls.cfg dist-pi/skiff/controls.cfg
+> sed -n 's/^#define VERSION "\(.*\)"/\1/p' main.c > dist-pi/skiff/VERSION
+> chmod +x dist-pi/skiff/skiff dist-pi/skiff/install.sh
 
 # The stock TrimUI system (Brick Pro): two apps to copy into the card's Apps folder
-trimui: rack
-> rm -rf dist-trimui && mkdir -p dist-trimui/Apps/RACK dist-trimui/Apps/RACKBUTTONS
-> cp rack README.txt trimui/README-TRIMUI.txt trimui/launch.sh trimui/config.json trimui/icon.png trimui/controls.cfg dist-trimui/Apps/RACK/
-> cp trimui/buttons/launch.sh trimui/buttons/config.json trimui/buttons/icon.png dist-trimui/Apps/RACKBUTTONS/
-> chmod +x dist-trimui/Apps/RACK/rack dist-trimui/Apps/RACK/launch.sh dist-trimui/Apps/RACKBUTTONS/launch.sh
+trimui: skiff
+> rm -rf dist-trimui && mkdir -p dist-trimui/Apps/SKIFF dist-trimui/Apps/SKIFFBUTTONS
+> cp skiff README.txt trimui/README-TRIMUI.txt trimui/launch.sh trimui/config.json trimui/icon.png trimui/controls.cfg dist-trimui/Apps/SKIFF/
+> cp trimui/buttons/launch.sh trimui/buttons/config.json trimui/buttons/icon.png dist-trimui/Apps/SKIFFBUTTONS/
+> chmod +x dist-trimui/Apps/SKIFF/skiff dist-trimui/Apps/SKIFF/launch.sh dist-trimui/Apps/SKIFFBUTTONS/launch.sh
 
 # PC-only checks: every effect, the chain, and screen images
 test: $(CORE) $(HDR) test/fxtest.c test/enginetest.c
@@ -53,6 +53,6 @@ viewtest: view.c draw.c $(HDR) test/viewtest.c
 > mkdir -p shots && $(CC) $(CFLAGS) -o viewtest test/viewtest.c view.c draw.c -lm && ./viewtest shots
 
 clean:
-> rm -rf rack dist dist-pi dist-trimui fxtest enginetest shot viewtest shots
+> rm -rf skiff dist dist-pi dist-trimui fxtest enginetest shot viewtest shots
 
 .PHONY: port pi trimui test shots viewtest clean

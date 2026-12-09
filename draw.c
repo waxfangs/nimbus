@@ -1,4 +1,4 @@
-/* RACK - software drawing */
+/* SKIFF - software drawing */
 #include <math.h>
 #include <string.h>
 #include "draw.h"

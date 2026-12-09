@@ -1,4 +1,4 @@
-/* RACK - the effect chain */
+/* SKIFF - the effect chain */
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>

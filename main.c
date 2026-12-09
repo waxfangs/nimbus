@@ -1,4 +1,4 @@
-/* RACK - a portable effects box for the TrimUI Brick.
+/* SKIFF - a portable effects box for the TrimUI Brick.
  * Synth in through a USB-C audio adapter, six chainable effects, out to
  * headphones or a speaker. This file is the shell: settings, buttons, screen. */
 #include <SDL.h>
@@ -21,7 +21,7 @@
 #include "platform.h"
 #include "warp.h"
 
-#define VERSION "3.2"
+#define VERSION "3.3"
 
 enum { B_UP, B_DOWN, B_LEFT, B_RIGHT, B_A, B_B, B_X, B_Y,
        B_L1, B_R1, B_L2, B_R2, B_START, B_SELECT, B_MENU, B_COUNT };
@@ -934,7 +934,7 @@ static void save_pad(void)
 {
     FILE *f = fopen("pad.cfg.tmp", "w");
     if (!f) return;
-    fprintf(f, "# RACK's button setup for this pad. Delete this file (or use RACK BUTTONS) to set it up again.\n");
+    fprintf(f, "# SKIFF's button setup for this pad. Delete this file (or use SKIFF BUTTONS) to set it up again.\n");
     static const char *T[] = { "none", "btn", "hat", "axis" };
     for (int p = 0; p < P_COUNT; p++)
         if (pmap[p].type != SRC_NONE) fprintf(f, "%s %s %d %d %d\n", PNAME[p], T[pmap[p].type], pmap[p].idx, pmap[p].val, pmap[p].base);
@@ -1130,8 +1130,8 @@ int main(int argc, char **argv)
     signal(SIGTERM, on_signal);
     signal(SIGINT, on_signal);
     setvbuf(stdout, NULL, _IOLBF, 0);
-    nlog_open("rack-log.txt");
-    nlog("RACK %s", VERSION);
+    nlog_open("skiff-log.txt");
+    nlog("SKIFF %s", VERSION);
 
     load_config();
     if (strcmp(audio_driver, "auto") != 0) setenv("SDL_AUDIODRIVER", audio_driver, 1);
@@ -1142,9 +1142,9 @@ int main(int argc, char **argv)
     perf0 = SDL_GetPerformanceCounter();
     SDL_GameControllerAddMappingsFromFile("gamecontrollerdb.txt");
 
-    SDL_Window *win = SDL_CreateWindow("RACK", SDL_WINDOWPOS_UNDEFINED, SDL_WINDOWPOS_UNDEFINED,
+    SDL_Window *win = SDL_CreateWindow("SKIFF", SDL_WINDOWPOS_UNDEFINED, SDL_WINDOWPOS_UNDEFINED,
                                        1024, 768, SDL_WINDOW_FULLSCREEN_DESKTOP);
-    if (!win) win = SDL_CreateWindow("RACK", 0, 0, 1024, 768, 0);
+    if (!win) win = SDL_CreateWindow("SKIFF", 0, 0, 1024, 768, 0);
     if (!win) { nlog("window failed: %s", SDL_GetError()); return 1; }
     SDL_ShowCursor(SDL_DISABLE);
     SDL_Renderer *ren = SDL_CreateRenderer(win, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
@@ -1162,9 +1162,9 @@ int main(int argc, char **argv)
 
     SDL_GameController *pad = NULL;
     SDL_Joystick *joy = NULL;
-    const char *plat = getenv("RACK_PLATFORM");
+    const char *plat = getenv("SKIFF_PLATFORM");
     stock = plat && !strcmp(plat, "trimui-stock");
-    if (getenv("RACK_LEARN_PAD")) learn_force = 1;        /* RACK BUTTONS: set the buttons up again */
+    if (getenv("SKIFF_LEARN_PAD")) learn_force = 1;        /* SKIFF BUTTONS: set the buttons up again */
     if (!learn_force) load_pad();
     int use_raw = pad_learned || learn_force;
     nlog("joysticks: %d%s", SDL_NumJoysticks(), use_raw ? " (using the button setup)" : "");
@@ -1197,7 +1197,7 @@ int main(int argc, char **argv)
         if (spent < 0.033) SDL_Delay((Uint32)((0.033 - spent) * 1000));
     }
     { SDL_Event e; while (SDL_PollEvent(&e)) if (e.type == SDL_QUIT) running = 0; }   /* the skip press isn't a command */
-    /* a pad SDL doesn't know: set its buttons up once (or again, from RACK BUTTONS) */
+    /* a pad SDL doesn't know: set its buttons up once (or again, from SKIFF BUTTONS) */
     if (running && joy && !pad && (learn_force || (!pad_learned && stock))) {
         if (learn_pad(joy)) { say("BUTTONS SAVED. HOLD SELECT FOR THE GUIDE"); toast_t = 4.f; }
         SDL_Event e; while (SDL_PollEvent(&e)) if (e.type == SDL_QUIT) running = 0;

@@ -1,4 +1,4 @@
-/* RACK - reverbs: HALL, SHIMMER, PLATE, BLOOM, SPRING, INFINITE, CATHEDRAL, CLOUD, GHOST, DARK, CRYSTALS,
+/* SKIFF - reverbs: HALL, SHIMMER, PLATE, BLOOM, SPRING, INFINITE, CATHEDRAL, CLOUD, GHOST, DARK, CRYSTALS,
  * and SEASONS (a texture that lives on the same tank).
  * The big ones share one 8-line feedback delay network with input diffusion,
  * slowly modulated lines (so long tails never ring metallic) and damping. */

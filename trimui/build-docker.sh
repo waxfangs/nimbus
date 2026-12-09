@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds RACK for the stock TrimUI system (ARM64, the Brick's chip). Built on an
+# Builds SKIFF for the stock TrimUI system (ARM64, the Brick's chip). Built on an
 # older Debian (bullseye) so it runs on the system's older libraries too.
 # Bullseye is past its support window and its packages are moving to Debian's
 # archive, so a few package sources are tried in turn.
