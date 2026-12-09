@@ -10,6 +10,7 @@
  * TEXTURE (up/down): up feeds a diffuser with a little feedback (a soft
  * wash); down closes a resonant lowpass. Centred, both mix out smoothly. */
 #include <math.h>
+#include <stdio.h>
 #include "warp.h"
 #include "dsp.h"
 
@@ -41,6 +42,35 @@ static int dark_cnt;
 
 static int ms(float m) { return (int)(m * sr / 1000.f); }
 
+/* ---- the other modes ---- */
+static volatile int mode_req;
+static int mode, mode_next = -1;
+static float act;                      /* how much of the mode's sound is in (0 = dry) */
+static float mode_fade = 1.f;          /* 1 = fully the current mode; dips to 0 while switching */
+static Svf fl_l, fl_r;                 /* FILTER */
+static int fl_cnt;
+static unsigned anchor;                /* STUTTER / SCRUB: where in the tape the frozen sound ends */
+static double st_ph;                   /* STUTTER: position in the repeat */
+static float st_len;
+static int engaged;
+static Delay dub_l, dub_r;             /* DUB */
+static float dub_t, dub_lp_l, dub_lp_r;
+static float gr_ph[2];                 /* SCRUB: two overlapping grains */
+static float gr_pos[2];
+static Rng rng;
+static PitchShift ps_l, ps_r, ps_hl, ps_hr;   /* PITCH, and its shimmer */
+static float ps_semi;
+
+static const char *MODE_NAME[WARP_MODES] = { "TAPE", "FILTER", "STUTTER", "DUB", "SCRUB", "PITCH" };
+const char *warp_mode_name(int m) { return m >= 0 && m < WARP_MODES ? MODE_NAME[m] : ""; }
+void warp_set_mode(int m) { if (m >= 0 && m < WARP_MODES) mode_req = m; }
+int warp_mode(void) { return mode_req; }
+
+static inline float tape_at(const Delay *d, unsigned pos)   /* an absolute tape position */
+{
+    return d->buf[pos & d->mask];
+}
+
 void warp_init(float rate)
 {
     sr = rate;
@@ -57,6 +87,11 @@ void warp_init(float rate)
     kwash_up = ky;
     kwash_down = onepole_coef(1.f / (2.f * 3.14159f * 0.35f), sr);   /* the wash lets go slowly, so its tail isn't cut */
     damp_k = onepole_coef(3500.f, sr);
+    ready = ready && delay_init(&dub_l, (int)(2.f * sr)) && delay_init(&dub_r, (int)(2.f * sr));
+    ready = ready && pitch_init(&ps_l, 0.06f * sr) && pitch_init(&ps_r, 0.06f * sr)
+                  && pitch_init(&ps_hl, 0.05f * sr) && pitch_init(&ps_hr, 0.05f * sr);
+    rng_seed(&rng, 777);
+    dub_t = 0.3f * sr;
     fade_step = 1.f / (0.015f * sr);
     fade_rate = fade_step;
     svf_set(&lp_l, 18000.f, 0.f, sr);
@@ -70,7 +105,22 @@ void warp_set(float x, float y)
 }
 
 float warp_speed(void) { return spd; }
-int warp_busy(void) { return lag > 1.0 || fade < 1.f || ysw > 0.01f || dark_mix > 0.01f || fabsf(xs) > 0.01f; }
+int warp_busy(void) { return lag > 1.0 || fade < 1.f || ysw > 0.01f || dark_mix > 0.01f || fabsf(xs) > 0.01f || act > 0.01f; }
+
+void warp_readout(char *b, int n)
+{
+    float x = xs, y = ys;
+    switch (mode) {
+    case WARP_TAPE: snprintf(b, n, "%.2fX", spd); break;
+    case WARP_FILTER: snprintf(b, n, "%s", x < -0.05f ? "LOW" : x > 0.05f ? "HIGH" : "OPEN"); break;
+    case WARP_STUTTER: snprintf(b, n, "%dMS", (int)(st_len * 1000.f / sr)); break;
+    case WARP_DUB: snprintf(b, n, "%dMS", (int)(dub_t * 1000.f / sr)); break;
+    case WARP_SCRUB: snprintf(b, n, "%s", engaged ? "FROZEN" : "-"); break;
+    case WARP_PITCH: snprintf(b, n, "%+d", (int)lrintf(ps_semi)); break;
+    default: b[0] = 0;
+    }
+    (void)y;
+}
 
 /* del >= 2: Hermite read from the tape */
 static inline float tape(const Delay *d, double del)
@@ -90,7 +140,108 @@ void warp_process(float *l, float *r, int n)
     const double fsamp = 0.015 * sr;             /* the crossfade, in samples */
     const double snap = 0.12 * sr;               /* further behind than this when let go: snap back instead */
 
+    if (mode_req != mode && mode_next < 0) mode_next = mode_req;
     for (int i = 0; i < n; i++) {
+        /* switching mode: dip the mode's own sound out, switch, bring it back */
+        if (mode_next >= 0) {
+            mode_fade -= 1.f / (0.03f * sr);
+            if (mode_fade <= 0.f) {
+                mode_fade = 0.f; mode = mode_next; mode_next = -1;
+                lag = 0; fade = 1.f; engaged = 0; act = 0;
+            }
+        } else if (mode_fade < 1.f) mode_fade += 1.f / (0.03f * sr);
+        if (mode != WARP_TAPE) {
+            float dl = l[i], dr = r[i];
+            xs += (tx - xs) * kx;
+            ys += (ty - ys) * ky;
+            delay_write(&tl, dl);
+            delay_write(&tr, dr);
+            float on = (fabsf(xs) > 0.03f || fabsf(ys) > 0.03f) ? 1.f : 0.f;
+            act += (on - act) * ky;
+            float wl = dl, wr = dr, y01 = 0.5f * (ys + 1.f);
+            switch (mode) {
+            case WARP_FILTER:
+                if (--fl_cnt <= 0) {
+                    fl_cnt = 32;
+                    float fc = xs < 0.f ? 20000.f * powf(150.f / 20000.f, -xs) : 20.f * powf(6000.f / 20.f, xs);
+                    float res = 0.1f + 0.85f * y01;
+                    svf_set(&fl_l, fc, res, sr); svf_set(&fl_r, fc, res, sr);
+                }
+                {
+                    float hpl, hpr;
+                    float lpl = svf_tick(&fl_l, dl, 0, &hpl), lpr = svf_tick(&fl_r, dr, 0, &hpr);
+                    wl = xs < 0.f ? lpl : hpl; wr = xs < 0.f ? lpr : hpr;
+                    wl = soft_clip(wl); wr = soft_clip(wr);
+                }
+                break;
+            case WARP_STUTTER: {
+                if (on > 0.f && !engaged) { engaged = 1; anchor = (unsigned)tl.w; st_ph = 0; }
+                if (on == 0.f && act < 0.001f) engaged = 0;
+                float len = 0.5f * powf(0.06f, 0.5f * (xs + 1.f)) * sr;    /* left: long repeats, right: tiny glitches */
+                st_len = len;
+                float down = ys < 0.f ? -ys : 0.f, chop = ys > 0.f ? ys : 0.f;
+                double speed = 1.0 - 0.5 * down;                          /* down: each repeat drops in pitch */
+                st_ph += speed;
+                if (st_ph >= len) st_ph -= len;
+                if (engaged) {
+                    unsigned start = anchor - (unsigned)len;
+                    float p = (float)st_ph, frac = p - floorf(p);
+                    unsigned k = start + (unsigned)p;
+                    float a0 = tape_at(&tl, k), a1 = tape_at(&tl, k + 1), b0 = tape_at(&tr, k), b1 = tape_at(&tr, k + 1);
+                    float edge = fminf(p, len - p) / fmaxf(1.f, fminf(0.004f * sr, len * 0.25f));
+                    float env = fminf(1.f, edge);
+                    float duty = 1.f - 0.7f * chop;                          /* up: choppier */
+                    if (p > duty * len) env *= fmaxf(0.f, 1.f - (p - duty * len) / (0.003f * sr));
+                    wl = (a0 + (a1 - a0) * frac) * env;
+                    wr = (b0 + (b1 - b0) * frac) * env;
+                }
+                break; }
+            case WARP_DUB: {
+                float tt = 0.06f * powf(0.75f / 0.06f, 0.5f * (xs + 1.f)) * sr;
+                dub_t += (tt - dub_t) * 0.0004f;                             /* slides, so moving it warbles like tape */
+                float fb = 0.3f + 0.67f * y01;
+                float el = delay_read(&dub_l, dub_t), er = delay_read(&dub_r, dub_t * 1.01f);
+                dub_lp_l += (el - dub_lp_l) * 0.25f; dub_lp_r += (er - dub_lp_r) * 0.25f;
+                float send = on;                                              /* only what comes in while the stick is pushed */
+                delay_write(&dub_l, soft_clip(dl * send + dub_lp_r * fb));
+                delay_write(&dub_r, soft_clip(dr * send + dub_lp_l * fb));
+                l[i] = dl + el * 0.7f * mode_fade;
+                r[i] = dr + er * 0.7f * mode_fade;
+                continue; }
+            case WARP_SCRUB: {
+                if (on > 0.f && !engaged) { engaged = 1; anchor = (unsigned)tl.w; gr_ph[0] = 0.f; gr_ph[1] = 0.5f; }
+                if (on == 0.f && act < 0.001f) engaged = 0;
+                if (engaged) {
+                    float back = 0.5f * (1.f - xs) * 3.f * sr + 0.1f * sr;   /* left: further back */
+                    float spray = y01 * 0.15f * sr, glen = 0.08f * sr;
+                    wl = wr = 0.f;
+                    for (int g = 0; g < 2; g++) {
+                        gr_ph[g] += 1.f / glen;
+                        if (gr_ph[g] >= 1.f) { gr_ph[g] -= 1.f; gr_pos[g] = fmaxf(back + rng_bi(&rng) * spray, glen + 16.f); }
+                        float w = 0.5f - 0.5f * cosf(gr_ph[g] * 6.2831853f);
+                        unsigned k = anchor - (unsigned)gr_pos[g] + (unsigned)(gr_ph[g] * glen);
+                        wl += tape_at(&tl, k) * w;
+                        wr += tape_at(&tr, k) * w;
+                    }
+                }
+                break; }
+            case WARP_PITCH: {
+                float semi = rintf(xs * 12.f);
+                ps_semi = semi;
+                float ratio = powf(2.f, semi / 12.f);
+                float pl = pitch_tick(&ps_l, dl, ratio), pr = pitch_tick(&ps_r, dr, ratio);
+                float sh = ys > 0.f ? ys : 0.f;
+                float hl = pitch_tick(&ps_hl, pl, 2.f), hr = pitch_tick(&ps_hr, pr, 2.f);
+                wl = pl + hl * 0.6f * sh;
+                wr = pr + hr * 0.6f * sh;
+                if (ys < 0.f) { wl *= 1.f + ys * 0.5f; wr *= 1.f + ys * 0.5f; wl += dl * -ys * 0.5f; wr += dr * -ys * 0.5f; }   /* down: blend the dry back in */
+                break; }
+            }
+            float m = act * mode_fade;
+            l[i] = dl + (wl - dl) * m;
+            r[i] = dr + (wr - dr) * m;
+            continue;
+        }
         xs += (tx - xs) * kx;
         ys += (ty - ys) * ky;
         float up = ys > 0.f ? ys : 0.f;
@@ -176,7 +327,7 @@ void warp_process(float *l, float *r, int n)
             dark_cnt = 0;
         }
 
-        l[i] = a;
-        r[i] = b;
+        l[i] = l[i] + (a - l[i]) * mode_fade;
+        r[i] = r[i] + (b - r[i]) * mode_fade;
     }
 }

@@ -37,6 +37,7 @@ typedef struct {
     float temp_c;           /* its chip, -1 unknown */
     int low_power, slowed;  /* the supply can't keep up / the chip is holding back */
     int sticks;             /* the pad has sticks (Brick Pro, Xbox): the guide mentions WARP */
+    int stock;              /* the stock TrimUI system: the picker's L1/R1 change the kind */
 } UiState;
 
 /* the naming keyboard: four rows of letters, then SPACE / DELETE / DONE */
@@ -53,7 +54,7 @@ void screen_volume(uint32_t *fb, int pct, int muted, float a);
 void screen_splash(uint32_t *fb, double t, const char *status, int brightness);
 Col  screen_hue(int category);
 /* WARP's XY pad (top right): x,y -1..1, the tape speed, held = latched; a = 0..1 */
-void screen_warp(uint32_t *fb, float x, float y, float speed, int held, float a);
+void screen_warp(uint32_t *fb, float x, float y, const char *mode, const char *readout, const char *tag, float a);
 /* the button setup for a pad RACK doesn't know: skip_in > 0 shows the countdown for an optional step */
 void screen_learn(uint32_t *fb, const char *prompt, int step, int total, int skip_in, const char *note);
 

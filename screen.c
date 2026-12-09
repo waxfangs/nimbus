@@ -840,7 +840,8 @@ static void picker(const UiState *u)
     /* stars last, on each favourite's top corner, clear of its name */
     for (int i = first; i < n && i < first + per; i++)
         if (fx_is_fav(list[i])) fav_star((float)(X0 + 2 + (i - first) * mw + mw - 10), (float)(MOD_Y + 6 - (i == u->pick_item ? 6 : 0)));
-    footer(u, desc, G_UP G_DOWN " KIND   " G_LEFT G_RIGHT " MODULE   A PATCH IT IN   Y FAV   B CLOSE");
+    if (u->stock) footer(u, desc, "L1 R1 KIND   " G_LEFT G_RIGHT " MODULE   " G_UP G_DOWN " JUMP   A ADD   Y FAV   B CLOSE");
+    else footer(u, desc, G_UP G_DOWN " KIND   " G_LEFT G_RIGHT " MODULE   A PATCH IT IN   Y FAV   B CLOSE");
 }
 
 /* ---------- MEMORY: patches ---------- */
@@ -967,7 +968,7 @@ static void guide(const UiState *u)
     }
     if (u->sticks) {   /* Brick Pro, Xbox pads */
         dr_text(x + 16, y + 26 + n * 15, "R STICK", 1, ORANGE, 1.f);
-        dr_text(x + 118, y + 26 + n * 15, "WARP  /  CLICK A STICK: HOLD", 1, SILK, 0.9f);
+        dr_text(x + 118, y + 26 + n * 15, "WARP / CLICK: HOLD / SEL+CLICK: MODE / HOLD L-CLICK: LOOP", 1, SILK, 0.9f);
         n++;
     }
     int yy = y + 26 + n * 15 + 2;
@@ -1170,16 +1171,17 @@ void screen_volume(uint32_t *fb, int pct, int muted, float a)
 
 /* ---------- WARP: the right stick's little XY pad ---------- */
 
-void screen_warp(uint32_t *fb, float x, float y, float speed, int held, float a)
+void screen_warp(uint32_t *fb, float x, float y, const char *mode, const char *readout, const char *tag, float a)
 {
     if (a <= 0.01f) return;
     dr_target(fb);
     const Col VFD = { 255, 190, 110 }, white = col(240, 240, 244);
     const int w = 96, h = 112, px = SCR_W - w - 10, py = 40;
     dr_round(px, py, w, h, 9, col(14, 14, 16), 0.88f * a);
+    int held = tag && *tag;
     dr_round_line(px, py, w, h, 9, held ? AMBER : col(90, 90, 98), (held ? 0.9f : 0.6f) * a);
-    dr_text(px + 8, py + 6, "WARP", 1, white, 0.9f * a);
-    if (held) dr_text_r(px + w - 8, py + 6, "HOLD", 1, AMBER, a);
+    dr_text(px + 8, py + 6, mode, 1, white, 0.9f * a);
+    if (held) dr_text_r(px + w - 8, py + 6, tag, 1, AMBER, a);
     /* the pad */
     const int s = 72, sx = px + (w - s) / 2, sy = py + 18;
     dr_round(sx, sy, s, s, 4, col(30, 30, 34), a);
@@ -1192,11 +1194,11 @@ void screen_warp(uint32_t *fb, float x, float y, float speed, int held, float a)
     dr_glow(cx, cy, 11.f, VFD, 0.55f * a);
     dr_disc(cx, cy, 4.f, held ? AMBER : VFD, a);
     /* what it's doing */
-    char b[16];
-    snprintf(b, sizeof(b), "%.2fX", speed);
-    dr_text(px + 8, py + h - 16, b, 1, fabsf(speed - 1.f) > 0.01f ? VFD : GREY, a);
-    const char *t = y > 0.05f ? "WASH" : y < -0.05f ? "DARK" : "";
-    if (*t) dr_text_r(px + w - 8, py + h - 16, t, 1, VFD, a);
+    dr_text(px + 8, py + h - 16, readout, 1, VFD, a);
+    if (!strcmp(mode, "TAPE")) {
+        const char *t = y > 0.05f ? "WASH" : y < -0.05f ? "DARK" : "";
+        if (*t) dr_text_r(px + w - 8, py + h - 16, t, 1, VFD, a);
+    }
 }
 
 /* ---------- teaching RACK the buttons (a pad it doesn't know) ---------- */

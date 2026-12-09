@@ -21,7 +21,7 @@
 #include "platform.h"
 #include "warp.h"
 
-#define VERSION "3.1"
+#define VERSION "3.2"
 
 enum { B_UP, B_DOWN, B_LEFT, B_RIGHT, B_A, B_B, B_X, B_Y,
        B_L1, B_R1, B_L2, B_R2, B_START, B_SELECT, B_MENU, B_COUNT };
@@ -40,7 +40,13 @@ static int stick_dir = -1;                              /* the direction the lef
 static int warp_held;                                   /* latched by clicking the right stick */
 static float warp_x, warp_y;
 static double warp_seen_t = -10;
-static int sticks_seen;                                  /* this pad has sticks: the guide mentions them */
+static int sticks_seen;
+static int stock;                                        /* the stock TrimUI system (Brick Pro) */
+/* gesture loop: hold the left stick click while moving the right stick, let go, and it repeats */
+#define GEST_MAX 300
+static float gest_x[GEST_MAX], gest_y[GEST_MAX];
+static int gest_n, gest_i, gest_rec, gest_play, l3_down;
+static double l3_t;                                  /* this pad has sticks: the guide mentions them */
 
 /* A pad SDL doesn't know (the stock TrimUI system): taught once by the button
  * setup, kept in pad.cfg. Each control is a button, a hat direction or an axis. */
@@ -155,6 +161,7 @@ static void save_state(void)
     if (!f) return;
     fprintf(f, "patch %d\ntrim %.1f\nlevel %.1f\npatch_level %.1f\ninput %d\nbrightness %d\nline_out %d\noutput %s\n", cur_patch + 1, trim_db, level_db, patch_level, input_mode, brightness, line_out, audio_output_pref());
     fprintf(f, "view_style %d\nview_palette %d\nview_drift %d\n", view_style, view_palette, view_drift);
+    fprintf(f, "warp_mode %d\n", warp_mode());
     fx_favs_write(f);
     SlotSpec spec[NSLOTS];
     engine_get(spec);
@@ -191,6 +198,7 @@ static int load_state(void)
         else if (!strcmp(k, "input")) input_mode = (int)v;
         else if (!strcmp(k, "brightness")) brightness = (int)v;
         else if (!strcmp(k, "line_out")) line_out = v != 0;
+        else if (!strcmp(k, "warp_mode")) warp_set_mode((int)v);
         else if (!strcmp(k, "view_style")) view_style = (int)v;
         else if (!strcmp(k, "view_palette")) view_palette = (int)v;
         else if (!strcmp(k, "view_drift")) view_drift = v != 0;
@@ -683,8 +691,19 @@ static void press(int b)
         switch (b) {
         /* the modules sit side by side: left / right walks along them, up / down changes the kind */
         /* the tabs run FAVS, then the seven kinds */
-        case B_UP: case B_L1:    pick_cat = (pick_cat + 1 + CAT_COUNT) % (CAT_COUNT + 1) - 1; pick_item = 0; break;
-        case B_DOWN: case B_R1:  pick_cat = (pick_cat + 2) % (CAT_COUNT + 1) - 1; pick_item = 0; break;
+        case B_UP: case B_DOWN:
+            if (stock) {   /* Brick Pro: up / down jump a screenful; L1 / R1 change the kind */
+                pick_item += b == B_DOWN ? 6 : -6;
+                if (pick_item < 0) pick_item = 0;
+                if (pick_item > n - 1) pick_item = n > 0 ? n - 1 : 0;
+                break;
+            }
+            /* fall through */
+        case B_L1: case B_R1:
+            if (b == B_UP || b == B_L1) pick_cat = (pick_cat + 1 + CAT_COUNT) % (CAT_COUNT + 1) - 1;
+            else pick_cat = (pick_cat + 2) % (CAT_COUNT + 1) - 1;
+            pick_item = 0;
+            break;
         case B_Y:
             if (pick_item < n) {
                 const FxDef *list[32];
@@ -695,8 +714,8 @@ static void press(int b)
                 mark_dirty();
             }
             break;
-        case B_LEFT:  if (pick_item > 0) pick_item--; break;            /* the list stops at its ends */
-        case B_RIGHT: if (pick_item < n - 1) pick_item++; break;
+        case B_LEFT:  if (pick_item > 0) pick_item--; if (stock) start_repeat(b, now); break;   /* the list stops at its ends */
+        case B_RIGHT: if (pick_item < n - 1) pick_item++; if (stock) start_repeat(b, now); break;
         case B_A:     picker_choose(); break;
         case B_B:     mode = M_CHAIN; break;
         }
@@ -736,6 +755,12 @@ static void repeat_tick(double now)
     switch (rep_btn) {
     case B_LEFT: case B_RIGHT: case B_L1: case B_R1:
         if (mode == M_SETTINGS) adjust(rep_btn == B_LEFT || rep_btn == B_L1 ? -1 : 1, rep_count);
+        else if (mode == M_PICKER && (rep_btn == B_LEFT || rep_btn == B_RIGHT)) {
+            int n = picker_count();
+            if (rep_btn == B_LEFT && pick_item > 0) pick_item--;
+            if (rep_btn == B_RIGHT && pick_item < n - 1) pick_item++;
+            rep_next = now + (rep_count < 4 ? 0.12 : 0.06);
+        }
         break;
     case B_L2: case B_R2:
         if (held[B_SELECT]) nudge_level(rep_btn == B_L2 ? -1 : 1);
@@ -824,6 +849,37 @@ static void left_stick_tick(void)
     if (want >= 0) press(want);
 }
 
+static void warp_click(void);
+static void warp_next_mode(void)
+{
+    int m = (warp_mode() + 1) % WARP_MODES;
+    warp_set_mode(m);
+    warp_held = 0;
+    static const char *HOW[WARP_MODES] = {
+        "TAPE: SLOW / FAST, DARK / WASH", "FILTER: LOW / HIGH, UP = RESONANCE", "STUTTER: LONG / TINY, UP CHOPS, DOWN DROPS",
+        "DUB: ECHO TIME, UP = MORE REPEATS", "SCRUB: FREEZE AND SLIDE BACK, UP = SPRAY", "PITCH: -12 / +12, UP = SHIMMER" };
+    say("%s", HOW[m]);
+    toast_t = 3.f;
+    mark_dirty();
+}
+
+/* the right stick's click (and the left's, which is easier while warping) */
+static void stick_click(int left, int down, double now)
+{
+    if (left) {
+        if (down) { l3_down = 1; l3_t = now; return; }
+        l3_down = 0;
+        if (gest_rec) {   /* finished recording a gesture */
+            gest_rec = 0;
+            if (gest_n > 6) { gest_play = 1; gest_i = 0; say("GESTURE LOOPING - CLICK A STICK TO STOP"); }
+            return;
+        }
+    } else if (!down) return;
+    if (held[B_SELECT]) { select_used = 1; warp_next_mode(); return; }
+    if (gest_play) { gest_play = 0; say("GESTURE STOPPED"); return; }
+    warp_click();
+}
+
 /* Right stick: WARP. Clicking it holds the warp where it is. */
 static void warp_click(void)
 {
@@ -837,11 +893,15 @@ static void warp_click(void)
 static float warp_tick(double now)
 {
     float wx = deadzone(stick_rx), wy = -deadzone(stick_ry);   /* up = wash, down = dark */
+    /* hold the left stick click a moment: record the right stick's movement */
+    if (l3_down && !gest_rec && now - l3_t > 0.35) { gest_rec = 1; gest_n = 0; gest_play = 0; warp_held = 0; say("RECORDING A GESTURE - MOVE THE RIGHT STICK"); }
+    if (gest_rec && gest_n < GEST_MAX) { gest_x[gest_n] = wx; gest_y[gest_n] = wy; gest_n++; }
+    if (gest_play && gest_n > 0) { wx = gest_x[gest_i]; wy = gest_y[gest_i]; gest_i = (gest_i + 1) % gest_n; }
     if (fabsf(stick_rx) > 0.3f || fabsf(stick_ry) > 0.3f || fabsf(stick_lx) > 0.3f || fabsf(stick_ly) > 0.3f) sticks_seen = 1;
     if (fabsf(wx) > 0.01f || fabsf(wy) > 0.01f) last_input_t = now;
-    if (!warp_held) { warp_x = wx; warp_y = wy; }
+    if (!warp_held || gest_play) { warp_x = wx; warp_y = wy; }
     warp_set(warp_x, warp_y);
-    if (warp_held || fabsf(warp_x) > 0.02f || fabsf(warp_y) > 0.02f || warp_busy()) warp_seen_t = now;
+    if (warp_held || gest_play || gest_rec || fabsf(warp_x) > 0.02f || fabsf(warp_y) > 0.02f || warp_busy()) warp_seen_t = now;
     double age = now - warp_seen_t;
     return age < 0.4 ? 1.f : age < 0.9 ? (float)((0.9 - age) / 0.5) : 0.f;
 }
@@ -890,7 +950,7 @@ static void pad_raw_event(const SDL_Event *e)
         if (e->type == SDL_JOYBUTTONDOWN || e->type == SDL_JOYBUTTONUP) {
             if (m->type != SRC_BTN || m->idx != e->jbutton.button) continue;
             int down = e->type == SDL_JOYBUTTONDOWN;
-            if (p == P_R3 || p == P_L3) { if (down) warp_click(); }
+            if (p == P_R3 || p == P_L3) stick_click(p == P_L3, down, clock_now());
             else if (p < B_COUNT) { if (down) press(p); else release(p); }
         } else if (e->type == SDL_JOYHATMOTION) {
             if (m->type != SRC_HAT || m->idx != e->jhat.hat || p >= B_COUNT) continue;
@@ -1103,7 +1163,7 @@ int main(int argc, char **argv)
     SDL_GameController *pad = NULL;
     SDL_Joystick *joy = NULL;
     const char *plat = getenv("RACK_PLATFORM");
-    int stock = plat && !strcmp(plat, "trimui-stock");   /* the stock TrimUI system (Brick Pro) */
+    stock = plat && !strcmp(plat, "trimui-stock");
     if (getenv("RACK_LEARN_PAD")) learn_force = 1;        /* RACK BUTTONS: set the buttons up again */
     if (!learn_force) load_pad();
     int use_raw = pad_learned || learn_force;
@@ -1169,10 +1229,14 @@ int main(int argc, char **argv)
             case SDL_KEYDOWN: if (!e.key.repeat) press(key_to_btn(e.key.keysym.sym)); break;
             case SDL_KEYUP: release(key_to_btn(e.key.keysym.sym)); break;
             case SDL_CONTROLLERBUTTONDOWN:
-                if (e.cbutton.button == SDL_CONTROLLER_BUTTON_RIGHTSTICK || e.cbutton.button == SDL_CONTROLLER_BUTTON_LEFTSTICK) warp_click();
+                if (e.cbutton.button == SDL_CONTROLLER_BUTTON_RIGHTSTICK || e.cbutton.button == SDL_CONTROLLER_BUTTON_LEFTSTICK)
+                    stick_click(e.cbutton.button == SDL_CONTROLLER_BUTTON_LEFTSTICK, 1, clock_now());
                 else press(cbutton_to_btn(e.cbutton.button));
                 break;
-            case SDL_CONTROLLERBUTTONUP: release(cbutton_to_btn(e.cbutton.button)); break;
+            case SDL_CONTROLLERBUTTONUP:
+                if (e.cbutton.button == SDL_CONTROLLER_BUTTON_LEFTSTICK) stick_click(1, 0, clock_now());
+                else release(cbutton_to_btn(e.cbutton.button));
+                break;
             case SDL_CONTROLLERAXISMOTION:
                 if (e.caxis.axis == SDL_CONTROLLER_AXIS_TRIGGERLEFT) trigger(B_L2, e.caxis.value);
                 if (e.caxis.axis == SDL_CONTROLLER_AXIS_TRIGGERRIGHT) trigger(B_R2, e.caxis.value);
@@ -1295,6 +1359,7 @@ int main(int argc, char **argv)
         ui.help = help_on;
         ui.is_pi = platform_is_pi();
         ui.sticks = sticks_seen || warp_held;
+        ui.stock = stock;
         ui.temp_c = chip_temp;
         ui.low_power = low_power;
         ui.slowed = slowed;
@@ -1319,7 +1384,12 @@ int main(int argc, char **argv)
             float va = age < 0.12 ? (float)(age / 0.12) : age < 1.6 ? 1.f : age < 2.0 ? (float)((2.0 - age) / 0.4) : 0.f;
             screen_volume(fb, vpct, vmute, va);
         }
-        screen_warp(fb, warp_x, warp_y, warp_speed(), warp_held, warp_a);
+        {
+            char rd[24];
+            warp_readout(rd, sizeof(rd));
+            const char *tag = gest_rec ? "REC" : gest_play ? "LOOP" : warp_held ? "HOLD" : "";
+            screen_warp(fb, warp_x, warp_y, warp_mode_name(warp_mode()), rd, tag, warp_a);
+        }
         SDL_UpdateTexture(tex, NULL, fb, SCR_W * 4);
         show_frame(ren, tex);
 

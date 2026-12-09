@@ -48,7 +48,26 @@ CLICK EITHER STICK  holds the warp where it is; click again to let go.
              (The left one is easiest while your right thumb holds the warp.)
 
 A small pad appears at the top right while you warp, showing where the stick
-is and the tape speed.
+is and what the warp is doing.
+
+WARP MODES   hold Select and click a stick to change mode (it's remembered):
+             TAPE     left slow / right fast, up wash / down dark
+             FILTER   left low-pass / right high-pass, up = resonance
+             STUTTER  left long repeats / right tiny glitches, up chops,
+                      down drops the pitch
+             DUB      echo time left to right, up = more repeats (they ring
+                      on after you let go)
+             SCRUB    freezes the last few seconds; left goes further back,
+                      up sprays grains
+             PITCH    -12 to +12 semitones, up = shimmer, down = some dry
+
+GESTURE LOOP hold the left stick click, move the right stick, let go: your
+             movement repeats by itself. Click a stick to stop it.
+
+THE MODULE LIST (when changing a module)
+             left / right   one module (hold to glide)
+             up / down      jump six at a time
+             L1 / R1        the kind (REVERB, DELAY, ...)
 
 Everything else is the same as the Brick: hold Select for the quick guide.
 
