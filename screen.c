@@ -794,7 +794,13 @@ static void picker(const UiState *u)
 {
     const FxDef *list[32];
     int n = fx_in_category(u->pick_cat, list, 32);
-    int per = 6, mw = 80, first = u->pick_item - (per - 1);
+    int per = 6, mw = 80;
+    /* the row only scrolls when the highlight would step off an edge, so walking back
+       from the end moves the highlight left first instead of sliding the whole row */
+    static int first = 0;
+    if (u->pick_item < first) first = u->pick_item;
+    if (u->pick_item > first + per - 1) first = u->pick_item - (per - 1);
+    if (first > n - per) first = n - per;
     if (first < 0) first = 0;
     for (int i = first; i < n && i < first + per; i++) {
         int x = X0 + 2 + (i - first) * mw, s = i == u->pick_item;
