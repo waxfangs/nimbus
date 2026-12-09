@@ -81,7 +81,7 @@ jobs:
       - name: Check which system libraries it needs
         run: |
           docker run --rm --platform linux/arm64 -v "$PWD":/src debian:bullseye sh -c \
-            "apt-get update -qq && apt-get install -y -qq binutils >/dev/null; objdump -T /src/dist-trimui/Apps/RACK/rack 2>/dev/null | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1; \
+            "echo deb http://deb.debian.org/debian bullseye main > /etc/apt/sources.list; rm -f /etc/apt/sources.list.d/*; apt-get update -qq && apt-get install -y -qq binutils >/dev/null; objdump -T /src/dist-trimui/Apps/RACK/rack 2>/dev/null | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1; \
              objdump -p /src/dist-trimui/Apps/RACK/rack | grep NEEDED" || true
       - uses: actions/upload-artifact@v4
         with:
