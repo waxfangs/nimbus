@@ -33,6 +33,9 @@ typedef struct {
     int key_row, key_col;
     int help;
     int line_out;           /* LINE OUT: the adapter at full level, for an iPad or recorder */
+    int is_pi;              /* running on the Raspberry Pi box */
+    float temp_c;           /* its chip, -1 unknown */
+    int low_power, slowed;  /* the supply can't keep up / the chip is holding back */
 } UiState;
 
 /* the naming keyboard: four rows of letters, then SPACE / DELETE / DONE */

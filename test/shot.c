@@ -84,6 +84,16 @@ int main(void)
     u.scratch = 0; u.battery = 76;
     u.mode = M_CHAIN; u.help = 1;
     screen_draw(fb, &u); save("10-help", fb);
+    /* the Raspberry Pi box: no battery, the chip's health instead, Pi names in the guide */
+    u.is_pi = 1; u.battery = -1; u.temp_c = 52.f;
+    screen_draw(fb, &u); save("30-pi-help", fb);
+    u.help = 0;
+    screen_draw(fb, &u); save("31-pi-chain", fb);
+    u.temp_c = 81.f; u.slowed = 1;
+    screen_draw(fb, &u); save("32-pi-hot", fb);
+    u.slowed = 0; u.low_power = 1;
+    screen_draw(fb, &u); save("33-pi-low-power", fb);
+    u.is_pi = 0; u.low_power = 0; u.temp_c = -1; u.battery = 76; u.help = 1;
     u.help = 0; u.mode = M_PICKER; u.pick_cat = CAT_STRANGE; u.pick_item = 9;
     screen_draw(fb, &u); save("14-picker-scroll", fb);
     u.mode = M_CHAIN; u.sel_slot = 1;

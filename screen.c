@@ -598,6 +598,13 @@ static void header(const UiState *u)
         Col bc = u->battery <= 15 && !u->charging ? AMBER : VFD;
         dr_text_r(SCR_W - 6, 5, "BATT", 1, GREY, 0.8f);
         glow_text(SCR_W - 6 - dr_text_w(buf, 1), 17, buf, 1, bc, 0.9f);
+    } else if (u->is_pi && (u->low_power || u->temp_c >= 0)) {   /* the Pi box: no battery gauge, so the chip's health */
+        const char *lab = u->low_power ? "POWER" : "CHIP";
+        if (u->low_power) snprintf(buf, sizeof(buf), "LOW");
+        else snprintf(buf, sizeof(buf), "%dC", (int)lrintf(u->temp_c));
+        Col hc = u->low_power || u->slowed || u->temp_c >= 75.f ? AMBER : VFD;
+        dr_text_r(SCR_W - 6, 5, lab, 1, GREY, 0.8f);
+        glow_text(SCR_W - 6 - dr_text_w(buf, 1), 17, buf, 1, hc, 0.9f);
     }
 }
 
@@ -946,14 +953,17 @@ static void guide(const UiState *u)
         { "SEL + A", "SAVE OVER THIS PATCH (TWICE)" },
         { "SEL + L2/R2", "OUTPUT LEVEL" },
         { "SEL + B", "INPUT: AUTO/STEREO/LEFT/RIGHT/MONO" },
-        { "SEL + Y", "OUTPUT: ADAPTER / LINE OUT / BRICK" },
+        { "SEL + Y", "OUTPUT: ADAPTER / LINE OUT / BRICK" },   /* the Pi's names replace this below */
         { "SEL + " G_UP " " G_DOWN, "SCREEN BRIGHTNESS" },
         { "SEL + START", "QUIT" },
     };
     int n = (int)(sizeof(L) / sizeof(L[0]));
     for (int i = 0; i < n; i++) {
+        const char *what = L[i][1];
+        if (u->is_pi && !strcmp(L[i][0], "SEL + Y")) what = "OUTPUT: ADAPTER / LINE OUT / HDMI / JACK";
+        if (u->is_pi && !strcmp(L[i][0], "SEL + START")) what = "POWER OFF (ASKS FIRST)";
         dr_text(x + 16, y + 26 + i * 15, L[i][0], 1, ORANGE, 1.f);
-        dr_text(x + 118, y + 26 + i * 15, L[i][1], 1, SILK, 0.9f);
+        dr_text(x + 118, y + 26 + i * 15, what, 1, SILK, 0.9f);
     }
     int yy = y + 26 + n * 15 + 2;
     dr_hline(x + 12, x + w - 13, yy, GREY, 0.5f);
@@ -970,7 +980,11 @@ static void guide(const UiState *u)
         snprintf(one, sizeof(one), "%s%s", i ? " / " : "", o[i].label);
         strncat(all, one, sizeof(all) - strlen(all) - 1);
     }
-    snprintf(buf, sizeof(buf), "FOUND: %.40s   DRIVER %s   %d MS", all, u->a.driver, (int)lrintf(u->a.latency_ms));
+    if (u->is_pi && u->temp_c >= 0)
+        snprintf(buf, sizeof(buf), "FOUND: %.32s   %s %d MS   CHIP %dC%s", all, u->a.driver, (int)lrintf(u->a.latency_ms),
+                 (int)lrintf(u->temp_c), u->low_power ? " LOW POWER" : u->slowed ? " SLOWED" : "");
+    else
+        snprintf(buf, sizeof(buf), "FOUND: %.40s   DRIVER %s   %d MS", all, u->a.driver, (int)lrintf(u->a.latency_ms));
     dr_text(x + 16, yy + 36, buf, 1, GREY, 0.7f);
 }
 

@@ -18,8 +18,9 @@
 #include "linemix.h"
 #include "volmon.h"
 #include "view.h"
+#include "platform.h"
 
-#define VERSION "2.8"
+#define VERSION "2.9"
 
 enum { B_UP, B_DOWN, B_LEFT, B_RIGHT, B_A, B_B, B_X, B_Y,
        B_L1, B_R1, B_L2, B_R2, B_START, B_SELECT, B_MENU, B_COUNT };
@@ -71,6 +72,11 @@ static double select_down_t = -1;
 static int select_used;
 static char toast[64];
 static float toast_t;
+/* Raspberry Pi box: Select + Start asks before powering off; the chip's health */
+static int poweroff_ask, exit_code;
+static float chip_temp = -1;
+static int low_power, slowed;
+static double health_next, warned_power_t = -1e9, warned_heat_t = -1e9;
 
 /* hold-to-repeat */
 static int rep_btn = -1, rep_count;
@@ -512,7 +518,21 @@ static void press(int b)
     held[b] = 1;
     double now = clock_now();
     last_input_t = now;
-    if (held[B_SELECT] && held[B_START]) { running = 0; return; }
+    if (poweroff_ask) {   /* Pi: answering "POWER OFF?" - A says yes, anything else cancels */
+        poweroff_ask = 0;
+        if (b == B_A) { say("POWERING OFF"); exit_code = 10; running = 0; }
+        else toast_t = 0;
+        select_used = 1;
+        return;
+    }
+    if (held[B_SELECT] && held[B_START]) {
+        if (!platform_is_pi()) { running = 0; return; }
+        poweroff_ask = 1;
+        select_used = 1;
+        say("POWER OFF?   A = YES   B = NO");
+        toast_t = 1e6f;
+        return;
+    }
     if (mode == M_VIEW && view_auto) { mode = M_CHAIN; view_auto = 0; return; }   /* VIEW came on by itself: any button goes back */
     if (b == B_SELECT) { select_down_t = now; select_used = 0; return; }
     if (b == B_MENU) { brightness = (brightness + 1) % 5; say("BRIGHTNESS %d", brightness); mark_dirty(); return; }
@@ -760,17 +780,44 @@ static uint32_t *g_fb;
 static double splash_t0;
 static int splash_skip;
 
-static void present(void)
+/* Show the 512x384 picture as large as the screen allows, kept 4:3.
+ * Whole-number sizes (the Brick: exactly 2x) are drawn pixel for pixel.
+ * Anything else (a 1080p monitor: 2.8x) would make some pixels wider than
+ * others and the small text uneven, so the picture is first blown up by a
+ * whole number with hard edges, then eased down to fit: crisp and even. */
+static void show_frame(SDL_Renderer *ren, SDL_Texture *tex)
 {
-    SDL_UpdateTexture(g_tex, NULL, g_fb, SCR_W * 4);
-    int w, h; SDL_GetRendererOutputSize(g_ren, &w, &h);
+    static SDL_Texture *big;
+    static int big_k;
+    int w, h; SDL_GetRendererOutputSize(ren, &w, &h);
     SDL_Rect dst;
     if (w * 3 > h * 4) { dst.h = h; dst.w = h * 4 / 3; } else { dst.w = w; dst.h = w * 3 / 4; }
     dst.x = (w - dst.w) / 2; dst.y = (h - dst.h) / 2;
-    SDL_SetRenderDrawColor(g_ren, 0, 0, 0, 255);
-    SDL_RenderClear(g_ren);
-    SDL_RenderCopy(g_ren, g_tex, NULL, &dst);
-    SDL_RenderPresent(g_ren);
+    SDL_Texture *src = tex;
+    if (dst.w % SCR_W != 0 && SDL_RenderTargetSupported(ren)) {
+        int k = (dst.w + SCR_W - 1) / SCR_W;
+        if (k < 2) k = 2;
+        if (big && big_k != k) { SDL_DestroyTexture(big); big = NULL; }
+        if (!big) {
+            big = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_TARGET, SCR_W * k, SCR_H * k);
+            if (big) { SDL_SetTextureScaleMode(big, SDL_ScaleModeLinear); big_k = k; nlog("screen %dx%d: drawn at %dx then eased to %dx%d", w, h, k, dst.w, dst.h); }
+        }
+        if (big && SDL_SetRenderTarget(ren, big) == 0) {
+            SDL_RenderCopy(ren, tex, NULL, NULL);
+            SDL_SetRenderTarget(ren, NULL);
+            src = big;
+        }
+    }
+    SDL_SetRenderDrawColor(ren, 0, 0, 0, 255);
+    SDL_RenderClear(ren);
+    SDL_RenderCopy(ren, src, NULL, &dst);
+    SDL_RenderPresent(ren);
+}
+
+static void present(void)
+{
+    SDL_UpdateTexture(g_tex, NULL, g_fb, SCR_W * 4);
+    show_frame(g_ren, g_tex);
 }
 
 /* one frame of the loading screen; any button skips the wait at the end */
@@ -815,6 +862,7 @@ int main(int argc, char **argv)
     if (!ren) { nlog("renderer failed: %s", SDL_GetError()); return 1; }
     SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "0");   /* crisp pixels */
     SDL_Texture *tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, SCR_W, SCR_H);
+    if (tex) SDL_SetTextureScaleMode(tex, SDL_ScaleModeNearest);
     uint32_t *fb = malloc(SCR_W * SCR_H * 4);
     view_init();
     g_ren = ren; g_tex = tex; g_fb = fb;
@@ -928,6 +976,20 @@ int main(int argc, char **argv)
         audio_poll(now);
         if (held[B_SELECT] && !select_used && select_down_t >= 0 && now - select_down_t > 0.6 && mode != M_PICKER && mode != M_PATCHES && mode != M_NAME) help_on = 1;
         if (now >= battery_next) { battery_read(&battery, &charging); battery_next = now + 15.0; }
+        if (platform_is_pi() && now >= health_next) {
+            chip_temp = platform_temp_c();
+            platform_health(&low_power, &slowed);
+            health_next = now + 3.0;
+            if (low_power && now - warned_power_t > 120) {
+                say("LOW POWER: USE A 3A (15W) CHARGER");
+                warned_power_t = now;
+                nlog("low power warning, chip %.0fC", chip_temp);
+            } else if (slowed && now - warned_heat_t > 120) {
+                say("CHIP IS HOT (%.0fC): IT'S SLOWING DOWN", chip_temp);
+                warned_heat_t = now;
+                nlog("slowed down, chip %.0fC", chip_temp);
+            }
+        }
         if (state_dirty && now > state_save_at) save_state();
         if (mode == M_CHAIN && view_idle_minutes > 0 && !help_on && now - last_input_t > view_idle_minutes * 60.0) open_view(now, 1);
         view_tick(now);
@@ -976,6 +1038,10 @@ int main(int argc, char **argv)
         ui.pick_cat = pick_cat; ui.pick_item = pick_item;
         ui.patch_sel = patch_sel;
         ui.help = help_on;
+        ui.is_pi = platform_is_pi();
+        ui.temp_c = chip_temp;
+        ui.low_power = low_power;
+        ui.slowed = slowed;
 
         if (mode == M_VIEW && !help_on) {
             static float sl[1024], sr[1024], bar;
@@ -998,20 +1064,14 @@ int main(int argc, char **argv)
             screen_volume(fb, vpct, vmute, va);
         }
         SDL_UpdateTexture(tex, NULL, fb, SCR_W * 4);
-        int w, h; SDL_GetRendererOutputSize(ren, &w, &h);
-        SDL_Rect dst;
-        if (w * 3 > h * 4) { dst.h = h; dst.w = h * 4 / 3; } else { dst.w = w; dst.h = w * 3 / 4; }
-        dst.x = (w - dst.w) / 2; dst.y = (h - dst.h) / 2;
-        SDL_SetRenderDrawColor(ren, 0, 0, 0, 255);
-        SDL_RenderClear(ren);
-        SDL_RenderCopy(ren, tex, NULL, &dst);
-        SDL_RenderPresent(ren);
+        show_frame(ren, tex);
 
         double spent = clock_now() - now;
         if (spent < 0.033) SDL_Delay((Uint32)((0.033 - spent) * 1000));
     }
 
     save_state();
+    if (exit_code == 10) { splash_t0 = clock_now() - 3.0; splash_frame("POWERING OFF"); SDL_Delay(600); }
     volmon_stop();
     audio_stop();
     engine_shutdown();
@@ -1022,7 +1082,7 @@ int main(int argc, char **argv)
     SDL_DestroyRenderer(ren);
     SDL_DestroyWindow(win);
     SDL_Quit();
-    nlog("bye");
+    nlog(exit_code == 10 ? "bye: powering off" : "bye");
     nlog_close();
-    return 0;
+    return exit_code;
 }

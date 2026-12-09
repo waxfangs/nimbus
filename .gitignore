@@ -6,3 +6,4 @@ shot
 shots/
 *.o
 viewtest
+dist-pi/

@@ -6,6 +6,7 @@
 #include <ctype.h>
 #include <unistd.h>
 #include "audio.h"
+#include "platform.h"
 #include "engine.h"
 #include "log.h"
 
@@ -127,7 +128,9 @@ static int alsa_outputs(OutChoice *o, int max)
         if (access(pcm, F_OK) != 0) continue;   /* no playback on this card */
         int usb = contains_ci(drv, "usb");
         snprintf(o[n].key, sizeof(o[n].key), "alsa:%s", id);
-        snprintf(o[n].label, sizeof(o[n].label), "%s", usb ? "ADAPTER" : "BRICK");
+        char both[100];
+        snprintf(both, sizeof(both), "%s %s", id, longname);
+        snprintf(o[n].label, sizeof(o[n].label), "%s", usb ? "ADAPTER" : platform_builtin_label(both));
         snprintf(o[n].name, sizeof(o[n].name), "%s", longname);
         n++;
     }
@@ -142,7 +145,7 @@ static int sdl_outputs(OutChoice *o, int max)
         const char *nm = SDL_GetAudioDeviceName(i, 0);
         if (!nm) continue;
         snprintf(o[n].key, sizeof(o[n].key), "sdl:%s", nm);
-        snprintf(o[n].label, sizeof(o[n].label), "%s", contains_ci(nm, "usb") ? "ADAPTER" : "BRICK");
+        snprintf(o[n].label, sizeof(o[n].label), "%s", contains_ci(nm, "usb") ? "ADAPTER" : platform_builtin_label(nm));
         snprintf(o[n].name, sizeof(o[n].name), "%s", nm);
         n++;
     }
