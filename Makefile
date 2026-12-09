@@ -11,11 +11,11 @@ endif
 FX   = fx_registry.c fx_reverb.c fx_delay.c fx_mod.c fx_filter.c fx_texture.c fx_dynamics.c fx_strange.c fx_spectral.c fx_more.c dsp.c
 CORE = engine.c patch.c $(FX)
 UI   = screen.c view.c draw.c
-SRC  = main.c audio.c log.c battery.c surprise.c linemix.c $(UI) $(CORE)
+SRC  = main.c audio.c log.c battery.c surprise.c linemix.c volmon.c $(UI) $(CORE)
 HDR  = $(wildcard *.h)
 
 rack: $(SRC) $(HDR)
-> $(CC) $(CFLAGS) $(SDL_CFLAGS) -o $@ $(SRC) $(SDL_LIBS) -lm
+> $(CC) $(CFLAGS) $(SDL_CFLAGS) -o $@ $(SRC) $(SDL_LIBS) -lm -lpthread
 
 port: rack
 > rm -rf dist && mkdir -p dist/ports/rack

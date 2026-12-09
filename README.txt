@@ -267,7 +267,14 @@ remembers exactly where you left off in state.txt.
 
 SETTINGS
 controls.cfg: buffer size (lower = less delay), audio devices, buttons,
-and how long before VIEW comes on by itself.
+how long before VIEW comes on by itself, and the volume pop-up.
+
+VOLUME CUE
+When you use the Brick's volume buttons, a small volume bar pops up at the
+top and fades away, like the one in Knulli's menus. Knulli handles those
+buttons itself, so RACK watches the volume instead; rack-log.txt notes
+which volume it found to follow. Turn it off with volume_popup = 0 in
+controls.cfg.
 The battery level shows at the top right (+ while charging, amber when low).
 
 OUTPUT

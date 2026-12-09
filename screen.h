@@ -43,6 +43,8 @@ static inline int kb_group(int col) { return col < 4 ? 0 : col < 7 ? 1 : 2; }   
 
 void screen_init(void);
 void screen_draw(uint32_t *fb, const UiState *u);
+/* the volume cue that pops up when the Brick's volume buttons are used; a = 0..1 */
+void screen_volume(uint32_t *fb, int pct, int muted, float a);
 /* the loading screen: t = seconds since launch, status = what it is doing */
 void screen_splash(uint32_t *fb, double t, const char *status, int brightness);
 Col  screen_hue(int category);

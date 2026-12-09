@@ -16,9 +16,10 @@
 #include "surprise.h"
 #include "battery.h"
 #include "linemix.h"
+#include "volmon.h"
 #include "view.h"
 
-#define VERSION "2.6"
+#define VERSION "2.7"
 
 enum { B_UP, B_DOWN, B_LEFT, B_RIGHT, B_A, B_B, B_X, B_Y,
        B_L1, B_R1, B_L2, B_R2, B_START, B_SELECT, B_MENU, B_COUNT };
@@ -64,6 +65,7 @@ static int help_on;
 /* VIEW: style, colours, drift, and easing in when the rack is left alone */
 static int view_style = 0, view_palette = 0, view_drift = 0, view_auto = 0, view_bar_pinned = 0;
 static int view_idle_minutes = 3;
+static int volume_popup = 1;   /* the volume cue when the Brick's volume buttons are used */
 static double view_bar_until, last_input_t, drift_next;
 static double select_down_t = -1;
 static int select_used;
@@ -112,6 +114,7 @@ static void load_config(void)
         else if (!strcmp(k, "input_device")) snprintf(acfg.in_dev, sizeof(acfg.in_dev), "%s", v);
         else if (!strcmp(k, "output_device")) snprintf(acfg.out_dev, sizeof(acfg.out_dev), "%s", v);
         else if (!strcmp(k, "view_idle_minutes")) view_idle_minutes = atoi(v) < 0 ? 0 : atoi(v);
+        else if (!strcmp(k, "volume_popup")) volume_popup = atoi(v) != 0;
         else if (!strcmp(k, "audio_driver")) snprintf(audio_driver, sizeof(audio_driver), "%s", v);
         else if (!strncmp(k, "raw_", 4))
             for (int i = 0; i < B_COUNT; i++) if (!strcmp(k + 4, BNAME[i])) raw_btn[i] = atoi(v);
@@ -865,6 +868,7 @@ int main(int argc, char **argv)
     }
 
     double last = clock_now();
+    if (volume_popup) volmon_start();
     last_input_t = last;
     UiState ui;
     memset(&ui, 0, sizeof(ui));
@@ -985,6 +989,14 @@ int main(int argc, char **argv)
             view_draw(fb, &v);
         } else
             screen_draw(fb, &ui);
+        {   /* the volume cue: in quickly, held while the volume moves, then fades away */
+            static int vpct, vmute;
+            static double vshow = -10;
+            if (volmon_changed(&vpct, &vmute)) vshow = now;
+            double age = now - vshow;
+            float va = age < 0.12 ? (float)(age / 0.12) : age < 1.6 ? 1.f : age < 2.0 ? (float)((2.0 - age) / 0.4) : 0.f;
+            screen_volume(fb, vpct, vmute, va);
+        }
         SDL_UpdateTexture(tex, NULL, fb, SCR_W * 4);
         int w, h; SDL_GetRendererOutputSize(ren, &w, &h);
         SDL_Rect dst;
@@ -1000,6 +1012,7 @@ int main(int argc, char **argv)
     }
 
     save_state();
+    volmon_stop();
     audio_stop();
     engine_shutdown();
     free(fb);

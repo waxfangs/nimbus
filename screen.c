@@ -1014,3 +1014,44 @@ void screen_splash(uint32_t *fb, double t, const char *status, int brightness)
     if (tt < 0.4f) dr_blend(0, 0, SCR_W, SCR_H, col(0, 0, 0), 1.f - tt / 0.4f);
     finish(brightness);
 }
+
+/* ---------- the volume cue ----------
+ * A plain, standard pop-up: a speaker, a bar and the number, on a dark
+ * rounded panel at the top, like the one in Knulli's own menus. */
+void screen_volume(uint32_t *fb, int pct, int muted, float a)
+{
+    if (a <= 0.01f) return;
+    dr_target(fb);
+    const int w = 236, h = 40, x = SCR_W / 2 - w / 2, y = 30;
+    const Col white = col(240, 240, 244);
+    dr_round(x, y, w, h, 10, col(16, 16, 18), 0.86f * a);
+    dr_round_line(x, y, w, h, 10, col(90, 90, 98), 0.6f * a);
+    /* the speaker */
+    float sx = (float)x + 16.f, sy = (float)y + h / 2.f;
+    dr_blend((int)sx, (int)sy - 4, 5, 9, white, a);
+    dr_tri(sx + 4.f, sy - 4.5f, sx + 12.f, sy - 10.f, sx + 12.f, sy + 10.f, white, a);
+    dr_tri(sx + 4.f, sy - 4.5f, sx + 12.f, sy + 10.f, sx + 4.f, sy + 4.5f, white, a);
+    if (muted || pct == 0) {
+        dr_line(sx + 16.f, sy - 5.f, sx + 26.f, sy + 5.f, white, a, 2.f);
+        dr_line(sx + 16.f, sy + 5.f, sx + 26.f, sy - 5.f, white, a, 2.f);
+    } else {
+        int waves = pct < 34 ? 1 : pct < 67 ? 2 : 3;
+        for (int k = 0; k < waves; k++) {
+            float r = 6.f + 5.f * (float)k, lx = 0, ly = 0;
+            for (int s = 0; s <= 8; s++) {
+                float t = -0.8f + 1.6f * (float)s / 8.f, px_ = sx + 11.f + r * cosf(t), py_ = sy + r * sinf(t);
+                if (s) dr_line(lx, ly, px_, py_, white, a, 1.6f);
+                lx = px_; ly = py_;
+            }
+        }
+    }
+    /* the bar */
+    int bx = x + 58, bw = 120, by = y + h / 2 - 3;
+    dr_round(bx, by, bw, 6, 3, col(70, 70, 78), a);
+    int fw = muted ? 0 : bw * pct / 100;
+    if (fw > 0) dr_round(bx, by, fw < 6 ? 6 : fw, 6, 3, white, a);
+    char b[16];
+    if (muted) snprintf(b, sizeof(b), "MUTED");
+    else snprintf(b, sizeof(b), "%d", pct);
+    dr_text_r(x + w - 14, y + h / 2 - 3, b, 1, white, a);
+}
