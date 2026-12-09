@@ -8,9 +8,12 @@
 #ifndef RACK_FX_H
 #define RACK_FX_H
 
+#include <stdio.h>
+
 #define FX_MAXP 6
 
 enum { CAT_REVERB, CAT_DELAY, CAT_MOD, CAT_FILTER, CAT_TEXTURE, CAT_DYNAMICS, CAT_STRANGE, CAT_COUNT };
+#define CAT_FAVS (-1)      /* not a kind of effect: the modules you've starred, for the catalogue */
 extern const char *CAT_NAMES[CAT_COUNT];
 
 enum { CURVE_LIN, CURVE_EXP };
@@ -54,7 +57,13 @@ int           fx_count(void);
 const FxDef  *fx_get(int i);
 const FxDef  *fx_find(const char *key);
 int           fx_index(const FxDef *d);
-int           fx_in_category(int cat, const FxDef **out, int max);
+int           fx_in_category(int cat, const FxDef **out, int max);   /* CAT_FAVS gives your favourites */
+
+/* favourites: modules you've starred in the catalogue */
+int           fx_is_fav(const FxDef *d);
+int           fx_toggle_fav(const FxDef *d);                  /* returns 1 if it is now a favourite */
+void          fx_favs_write(FILE *f);                         /* "favs key key ..." */
+void          fx_favs_read(const char *keys);                 /* the part after "favs " */
 
 /* parameter helpers: knob is 0..1 */
 float fx_param_value(const ParamDef *p, float knob);

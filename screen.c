@@ -673,6 +673,23 @@ static void slot_menu(const UiState *u)
 
 /* ---------- the catalogue: choosing a module ---------- */
 
+static const Col FAV_GOLD = { 255, 200, 80 };
+
+/* a small five-pointed gold star, with a dark edge so it reads on any faceplate */
+static void fav_star(float cx, float cy)
+{
+    float px[10], py[10];
+    for (int k = 0; k < 10; k++) {
+        float a = -1.5708f + (float)k * 0.6283185f, r = (k & 1) ? 2.4f : 6.f;
+        px[k] = cx + r * cosf(a); py[k] = cy + r * sinf(a);
+    }
+    dr_disc(cx, cy, 7.5f, col(10, 10, 12), 0.55f);
+    for (int k = 0; k < 10; k++) {
+        int j = (k + 1) % 10;
+        dr_tri(cx, cy, px[k], py[k], px[j], py[j], FAV_GOLD, 1.f);
+    }
+}
+
 static void picker(const UiState *u)
 {
     const FxDef *list[32];
@@ -700,20 +717,30 @@ static void picker(const UiState *u)
     }
     if (first > 0) dr_text(3, MOD_Y + MOD_H / 2, G_LEFT, 1, WARM, 1.f);
     if (first + per < n) dr_text(SCR_W - 9, MOD_Y + MOD_H / 2, G_RIGHT, 1, WARM, 1.f);
-    if (n == 0) dr_text_c(SCR_W / 2, MOD_Y + MOD_H / 2, "NOTHING HERE YET", 1, GREY, 1.f);
+    if (n == 0) {
+        if (u->pick_cat == CAT_FAVS) {
+            fav_star(SCR_W / 2.f, (float)(MOD_Y + MOD_H / 2 - 18));
+            dr_text_c(SCR_W / 2, MOD_Y + MOD_H / 2, "NO FAVOURITES YET", 1, SILK, 1.f);
+            dr_text_c(SCR_W / 2, MOD_Y + MOD_H / 2 + 14, "Y ON A MODULE ADDS IT HERE", 1, GREY, 1.f);
+        } else dr_text_c(SCR_W / 2, MOD_Y + MOD_H / 2, "NOTHING HERE YET", 1, GREY, 1.f);
+    }
     /* the kinds, as tabs on the top rail */
-    int tw = (SCR_W - 28) / CAT_COUNT;
-    for (int c = 0; c < CAT_COUNT; c++) {
-        int x = 14 + c * tw, s = c == u->pick_cat;
-        dr_round(x + 1, CASE_TOP, tw - 2, 13, 2, s ? RS[c].accent : col(60, 62, 68), 1.f);
-        dr_text_c(x + tw / 2, CASE_TOP + 3, TAB_NAMES[c], 1, s ? col(10, 10, 12) : col(200, 200, 206), 1.f);
+    int tw = (SCR_W - 28) / (CAT_COUNT + 1);
+    for (int c = -1; c < CAT_COUNT; c++) {   /* FAVS first */
+        int x = 14 + (c + 1) * tw, s = c == u->pick_cat;
+        Col acc = c == CAT_FAVS ? FAV_GOLD : RS[c].accent;
+        dr_round(x + 1, CASE_TOP, tw - 2, 13, 2, s ? acc : col(60, 62, 68), 1.f);
+        dr_text_c(x + tw / 2, CASE_TOP + 3, c == CAT_FAVS ? "FAVS" : TAB_NAMES[c], 1, s ? col(10, 10, 12) : c == CAT_FAVS ? FAV_GOLD : col(200, 200, 206), 1.f);
     }
     char desc[96] = "";
     if (n > 0) {
         const FxDef *d = list[u->pick_item < n ? u->pick_item : 0];
         snprintf(desc, sizeof(desc), "%s%s   %d OF %d", d->about, engine_fx(u->sel_slot) == d ? " (IN THIS SLOT)" : "", u->pick_item + 1, n);
     }
-    footer(u, desc, G_UP G_DOWN " KIND   " G_LEFT G_RIGHT " MODULE   A PATCH IT IN   B CLOSE");
+    /* stars last, on each favourite's top corner, clear of its name */
+    for (int i = first; i < n && i < first + per; i++)
+        if (fx_is_fav(list[i])) fav_star((float)(X0 + 2 + (i - first) * mw + mw - 10), (float)(MOD_Y + 6 - (i == u->pick_item ? 6 : 0)));
+    footer(u, desc, G_UP G_DOWN " KIND   " G_LEFT G_RIGHT " MODULE   A PATCH IT IN   Y FAV   B CLOSE");
 }
 
 /* ---------- MEMORY: patches ---------- */

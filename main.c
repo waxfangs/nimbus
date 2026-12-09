@@ -18,7 +18,7 @@
 #include "linemix.h"
 #include "view.h"
 
-#define VERSION "2.5"
+#define VERSION "2.6"
 
 enum { B_UP, B_DOWN, B_LEFT, B_RIGHT, B_A, B_B, B_X, B_Y,
        B_L1, B_R1, B_L2, B_R2, B_START, B_SELECT, B_MENU, B_COUNT };
@@ -125,6 +125,7 @@ static void save_state(void)
     if (!f) return;
     fprintf(f, "patch %d\ntrim %.1f\nlevel %.1f\npatch_level %.1f\ninput %d\nbrightness %d\nline_out %d\noutput %s\n", cur_patch + 1, trim_db, level_db, patch_level, input_mode, brightness, line_out, audio_output_pref());
     fprintf(f, "view_style %d\nview_palette %d\nview_drift %d\n", view_style, view_palette, view_drift);
+    fx_favs_write(f);
     SlotSpec spec[NSLOTS];
     engine_get(spec);
     for (int i = 0; i < NSLOTS; i++) patch_write_slot(f, i, &spec[i]);
@@ -146,6 +147,7 @@ static int load_state(void)
     while (fgets(line, sizeof(line), f)) {
         char k[32]; float v; int idx; SlotSpec s;
         if (patch_parse_slot(line, &idx, &s)) { spec[idx] = s; chain = 1; continue; }
+        if (!strncmp(line, "favs ", 5)) { fx_favs_read(line + 5); continue; }
         if (!strncmp(line, "output ", 7)) {   /* the output chosen with Select + Y */
             snprintf(acfg.out_dev, sizeof(acfg.out_dev), "%.95s", line + 7);
             acfg.out_dev[strcspn(acfg.out_dev, "\r\n")] = 0;
@@ -636,8 +638,19 @@ static void press(int b)
         int n = picker_count();
         switch (b) {
         /* the modules sit side by side: left / right walks along them, up / down changes the kind */
-        case B_UP: case B_L1:    pick_cat = (pick_cat + CAT_COUNT - 1) % CAT_COUNT; pick_item = 0; break;
-        case B_DOWN: case B_R1:  pick_cat = (pick_cat + 1) % CAT_COUNT; pick_item = 0; break;
+        /* the tabs run FAVS, then the seven kinds */
+        case B_UP: case B_L1:    pick_cat = (pick_cat + 1 + CAT_COUNT) % (CAT_COUNT + 1) - 1; pick_item = 0; break;
+        case B_DOWN: case B_R1:  pick_cat = (pick_cat + 2) % (CAT_COUNT + 1) - 1; pick_item = 0; break;
+        case B_Y:
+            if (pick_item < n) {
+                const FxDef *list[32];
+                fx_in_category(pick_cat, list, 32);
+                int on = fx_toggle_fav(list[pick_item]);
+                say(on ? "%s ADDED TO FAVS" : "%s TAKEN OUT OF FAVS", list[pick_item]->name);
+                if (pick_cat == CAT_FAVS && pick_item >= picker_count() && pick_item > 0) pick_item--;
+                mark_dirty();
+            }
+            break;
         case B_LEFT:  if (pick_item > 0) pick_item--; break;            /* the list stops at its ends */
         case B_RIGHT: if (pick_item < n - 1) pick_item++; break;
         case B_A:     picker_choose(); break;

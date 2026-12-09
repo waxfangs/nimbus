@@ -63,9 +63,59 @@ int fx_index(const FxDef *d)
     return -1;
 }
 
+/* ---------- favourites ---------- */
+
+#define MAX_FAVS 32
+static const FxDef *favs[MAX_FAVS];
+static int nfavs;
+
+int fx_is_fav(const FxDef *d)
+{
+    for (int i = 0; i < nfavs; i++) if (favs[i] == d) return 1;
+    return 0;
+}
+
+int fx_toggle_fav(const FxDef *d)
+{
+    if (!d) return 0;
+    for (int i = 0; i < nfavs; i++)
+        if (favs[i] == d) {
+            memmove(favs + i, favs + i + 1, sizeof(favs[0]) * (size_t)(nfavs - i - 1));
+            nfavs--;
+            return 0;
+        }
+    if (nfavs == MAX_FAVS) return 0;
+    favs[nfavs++] = d;   /* in the order you starred them */
+    return 1;
+}
+
+void fx_favs_write(FILE *f)
+{
+    if (!nfavs) return;
+    fprintf(f, "favs");
+    for (int i = 0; i < nfavs; i++) fprintf(f, " %s", favs[i]->key);
+    fprintf(f, "\n");
+}
+
+void fx_favs_read(const char *keys)
+{
+    nfavs = 0;
+    char k[32];
+    int used;
+    while (nfavs < MAX_FAVS && sscanf(keys, " %31s%n", k, &used) == 1) {
+        const FxDef *d = fx_find(k);
+        if (d && !fx_is_fav(d)) favs[nfavs++] = d;
+        keys += used;
+    }
+}
+
 int fx_in_category(int cat, const FxDef **out, int max)
 {
     int n = 0;
+    if (cat == CAT_FAVS) {
+        for (int i = 0; i < nfavs && n < max; i++) out[n++] = favs[i];
+        return n;
+    }
     for (int i = 0; i < NFX && n < max; i++) if (ALL[i]->category == cat) out[n++] = ALL[i];
     return n;
 }

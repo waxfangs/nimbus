@@ -81,9 +81,12 @@ A                   drop it here
 B                   put it back where it was
 
 Choosing a module (the catalogue)
-Left / Right        walk along the modules
+Left / Right        walk along the modules (the list stops at each end)
 Up / Down, L1 / R1  change the kind (reverb, delay ...)
 A                   patch it in
+Y                   favourite: a gold star goes on the module, and it
+                    joins the FAVS tab, first along the top. Y again
+                    takes it out. Favourites are remembered.
 B                   close
 
 Removing asks you to press A a second time, so nothing goes by accident.
