@@ -25,8 +25,21 @@ static double next_try;
 static float ring[RING_FRAMES * 2];
 static volatile unsigned ring_w, ring_r;
 static volatile int priming = 1;
-static volatile unsigned dropouts;
+static volatile unsigned dropouts;   /* the output ran out of input: a gap */
+static volatile unsigned skips;      /* the input piled up too far: jumped ahead */
 static volatile float load;
+static volatile Uint64 last_in_t;    /* when the input last delivered a block */
+
+/* Drift matching. The input and the output can run on different clocks (the FM-1
+ * over USB in, the Brick's own chip out), which slowly drift apart. Instead of
+ * waiting or jumping when they do, the input is read very slightly faster or
+ * slower (well under 1%, far too little to hear as a pitch change) so the buffer
+ * between them stays at the same fill. Reads between samples are interpolated. */
+static double rd_frac;               /* fractional read position past ring_r */
+static double fill_avg;              /* smoothed buffer fill error, in frames */
+static double drift_i;               /* the learned clock difference */
+static volatile float drift_ppm;     /* for the log */
+#define DRIFT_MAX 0.005              /* never more than 0.5% */
 
 static float buf_l[MAX_FRAMES], buf_r[MAX_FRAMES];
 
@@ -64,6 +77,7 @@ static void capture_cb(void *ud, Uint8 *stream, int len)
         ring[k + 1] = in[2 * i + 1];
     }
     __atomic_store_n(&ring_w, w + (unsigned)frames, __ATOMIC_RELEASE);
+    __atomic_store_n(&last_in_t, SDL_GetPerformanceCounter(), __ATOMIC_RELEASE);
 }
 
 static void playback_cb(void *ud, Uint8 *stream, int len)
@@ -80,22 +94,56 @@ static void playback_cb(void *ud, Uint8 *stream, int len)
         unsigned w = __atomic_load_n(&ring_w, __ATOMIC_ACQUIRE);
         int avail = (int)(w - r);
         int chunk = in_frames > frames ? in_frames : frames;
-        int target = chunk + 32;
-        if (avail > target + 2 * chunk) {   /* the input clock runs fast: catch up */
+        int inb = in_frames > 0 ? in_frames : frames;
+        /* The fill counts what has built up inside the input since its last block,
+         * so it moves smoothly instead of in block-sized steps as the two clocks slide
+         * past each other. Enough is kept for an input block arriving just too late. */
+        double since = (double)(Sint64)(t0 - __atomic_load_n(&last_in_t, __ATOMIC_ACQUIRE)) / (double)SDL_GetPerformanceFrequency();
+        double part = since * rate;
+        if (part < 0) part = 0;
+        if (part > inb) part = inb;
+        double fill = avail + part;
+        int target = inb + frames + 256;
+        if (avail > target + 4 * chunk) {   /* far behind (a stall, not drift): jump */
             r += (unsigned)(avail - target);
-            avail = target;
+            avail = target; fill = target;
+            rd_frac = 0; fill_avg = 0;
+            skips++;
         }
-        if (priming && avail >= target) priming = 0;
+        if (priming && fill >= target) {   /* start again exactly on target */
+            int ex = (int)(fill - target);
+            if (ex > avail - frames - 1) ex = avail - frames - 1;
+            if (ex > 0) { r += (unsigned)ex; avail -= ex; fill -= ex; }
+            priming = 0; rd_frac = 0; fill_avg = fill - target;
+        }
         if (!priming) {
-            got = avail < frames ? avail : frames;
-            for (int i = 0; i < got; i++) {
-                unsigned k = ((r + (unsigned)i) & (RING_FRAMES - 1)) * 2;
-                buf_l[i] = ring[k];
-                buf_r[i] = ring[k + 1];
+            /* steer the read speed so the fill settles on target */
+            fill_avg += ((fill - target) - fill_avg) * 0.02;
+            drift_i += fill_avg * 3e-7 * frames / (double)rate;
+            if (drift_i > DRIFT_MAX) drift_i = DRIFT_MAX;
+            if (drift_i < -DRIFT_MAX) drift_i = -DRIFT_MAX;
+            double ratio = 1.0 + drift_i + fill_avg * 4e-6;
+            if (ratio > 1.0 + DRIFT_MAX) ratio = 1.0 + DRIFT_MAX;
+            if (ratio < 1.0 - DRIFT_MAX) ratio = 1.0 - DRIFT_MAX;
+            drift_ppm = (float)(drift_i * 1e6);
+            double pos = rd_frac;
+            for (; got < frames; got++) {
+                int idx = (int)pos;
+                if (idx + 1 >= avail) break;           /* ran out */
+                float f = (float)(pos - idx);
+                unsigned k0 = ((r + (unsigned)idx) & (RING_FRAMES - 1)) * 2;
+                unsigned k1 = ((r + (unsigned)idx + 1) & (RING_FRAMES - 1)) * 2;
+                buf_l[got] = ring[k0] + (ring[k1] - ring[k0]) * f;
+                buf_r[got] = ring[k0 + 1] + (ring[k1 + 1] - ring[k0 + 1]) * f;
+                pos += ratio;
             }
-            if (got < frames) { priming = 1; dropouts++; }
+            int used = (int)pos;
+            if (used > avail) used = avail;
+            rd_frac = pos - (double)used;
+            r += (unsigned)used;
+            if (got < frames) { priming = 1; dropouts++; rd_frac = 0; }
         }
-        __atomic_store_n(&ring_r, r + (unsigned)got, __ATOMIC_RELEASE);
+        __atomic_store_n(&ring_r, r, __ATOMIC_RELEASE);
     }
     for (int i = got; i < frames; i++) buf_l[i] = buf_r[i] = 0.f;
 
@@ -316,8 +364,23 @@ void audio_choose_output(const char *key)
     engine_duck(0);
 }
 
+static void log_sound(const char *when)
+{
+    nlog("sound %s: gaps %u, jumps %u, clock difference %+.0f ppm", when, dropouts, skips, (double)drift_ppm);
+}
+
 void audio_poll(double now)
 {
+    static double next_log = 30.0;
+    static unsigned last_d, last_s;
+    if (now >= next_log) {
+        next_log = now + 30.0;
+        if (in_dev && (dropouts != last_d || skips != last_s || last_d + last_s == 0)) {
+            log_sound("so far");
+            last_d = dropouts; last_s = skips;
+            if (last_d + last_s == 0) last_d = (unsigned)-1;   /* logged the clean state once */
+        }
+    }
     if (now < next_try) return;
     if (in_dev && out_dev && !out_fallback) return;
     next_try = now + 2.0;
@@ -351,6 +414,7 @@ void audio_device_event(int added, int iscapture, unsigned id)
 
 void audio_stop(void)
 {
+    if (in_dev) log_sound("at the end");
     if (in_dev) { SDL_CloseAudioDevice(in_dev); in_dev = 0; }
     close_output();
 }
@@ -370,7 +434,8 @@ void audio_status(AudioStatus *s)
     s->load = load;
     s->dropouts = dropouts;
     int chunk = in_frames > out_frames ? in_frames : out_frames;
-    s->latency_ms = (float)(in_frames + out_frames + chunk + 32) * 1000.f / (float)rate;
+    (void)chunk;
+    s->latency_ms = (float)(2 * in_frames + 2 * out_frames + 256) * 1000.f / (float)rate;
 }
 
 void audio_lock(void) { if (out_dev) SDL_LockAudioDevice(out_dev); }

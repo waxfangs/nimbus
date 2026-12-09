@@ -72,6 +72,20 @@ THE MODULE LIST (when changing a module)
 Everything else is the same as the Brick: hold Select for the quick guide.
 
 
+A SYNTH OVER USB (ONE CABLE, NO ADAPTER)
+----------------------------------------
+A synth that sends its sound over USB (the FM-1 with Tonitor, set to
+USB STEREO) can plug straight into the Brick Pro: sound and MIDI on one
+cable, and you listen on the Brick Pro's own headphone jack.
+- Plug the synth in BEFORE starting SKIFF.
+- Turn the synth's MASTER down so its own speaker stays quiet (the USB
+  sound doesn't change with MASTER).
+- USB sound is quiet: raise the input trim with R2 (it goes up to +36).
+The synth and the Brick Pro keep time with separate clocks. SKIFF quietly
+matches them, so there are no clicks. skiff-log.txt notes how it's going
+("sound so far: gaps 0, jumps 0, ...").
+
+
 IF SOMETHING'S NOT RIGHT
 ------------------------
 SKIFF keeps two notes in its folder on the card (Apps/SKIFF):

@@ -21,7 +21,7 @@
 #include "platform.h"
 #include "warp.h"
 
-#define VERSION "3.3.1"
+#define VERSION "3.4"
 
 enum { B_UP, B_DOWN, B_LEFT, B_RIGHT, B_A, B_B, B_X, B_Y,
        B_L1, B_R1, B_L2, B_R2, B_START, B_SELECT, B_MENU, B_COUNT };
@@ -353,7 +353,7 @@ static void adjust(int dir, int count)
 
 static void nudge_trim(int dir)
 {
-    trim_db = fmaxf(-24.f, fminf(24.f, trim_db + dir));
+    trim_db = fmaxf(-24.f, fminf(36.f, trim_db + dir));
     engine_set_trim(trim_db);
     say("INPUT TRIM %+d DB", (int)trim_db);
     mark_dirty();

@@ -47,7 +47,7 @@ int   engine_action_active(int slot);
 int   engine_ringing(int slot);                    /* switched off but its tail still sounds */
 
 /* levels */
-void  engine_set_trim(float db);       /* input, -24..+24 */
+void  engine_set_trim(float db);       /* input, -24..+36 (USB synths send a quiet signal) */
 void  engine_set_level(float db);      /* output, -30..+6 */
 void  engine_set_patch_level(float db); /* the loaded patch's own level */
 void  engine_set_mute(int mute);

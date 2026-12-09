@@ -476,7 +476,7 @@ static void skiff_row(const UiState *u)
     float mute = u->muted ? 0.f : 1.f;
     Jacks nodes[NSLOTS + 2];
     int nn = 0;
-    float trim_k = (u->trim_db + 24.f) / 48.f, lvl_k = (u->level_db + 30.f) / 36.f;
+    float trim_k = (u->trim_db + 24.f) / 60.f, lvl_k = (u->level_db + 30.f) / 36.f;
     nodes[nn++] = util_module(X0, MOD_Y, IN_W, MOD_H, "IN", "TRIM", trim_k, show_in, clip_in_t);
     int lifted = u->mode == M_MOVE ? u->sel_slot : -1;
     for (int i = 0; i < NSLOTS; i++) {

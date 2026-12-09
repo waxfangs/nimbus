@@ -319,7 +319,7 @@ void engine_get(SlotSpec spec[NSLOTS])
     }
 }
 
-void engine_set_trim(float db) { trim_g = db_to_gain(clampf(db, -24.f, 24.f)); }
+void engine_set_trim(float db) { trim_g = db_to_gain(clampf(db, -24.f, 36.f)); }
 void engine_set_level(float db) { level_g = db_to_gain(clampf(db, -30.f, 6.f)); }
 void engine_set_patch_level(float db) { patch_g_target = db_to_gain(clampf(db, -24.f, 12.f)); }
 void engine_set_mute(int m) { muted = m ? 1 : 0; }
