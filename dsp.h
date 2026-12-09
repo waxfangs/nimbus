@@ -132,19 +132,18 @@ static inline float allpass_tick(Allpass *a, float x, float g)
     return dl - g * w;
 }
 
-/* Delay-line pitch shifter: two crossfading read heads. Mono. */
-typedef struct { Delay d; float ph; float win; } PitchShift;
+/* Pitch shifter: one read head running at the new speed through a short
+ * history of the sound. When it runs out of room it jumps, but first it
+ * searches nearby for the spot where the waveform matches best, and then
+ * crossfades there, so the joins don't flutter or go hollow. Mono. */
+typedef struct {
+    Delay d;
+    float ph, win;                 /* win: the size it was asked for (sets the scale of everything) */
+    float D, Dold, fade;           /* the head's delay, the old head while fading, fade 0..1 (1 = done) */
+    int S, N, XF, W;               /* search range, compare length, crossfade length, working window */
+} PitchShift;
 int   pitch_init(PitchShift *p, float win_samples);
-static inline float pitch_tick(PitchShift *p, float x, float ratio)
-{
-    delay_write(&p->d, x);
-    p->ph += (1.f - ratio) / p->win;
-    p->ph -= floorf(p->ph);
-    float pa = p->ph, pb = pa + 0.5f;
-    if (pb >= 1.f) pb -= 1.f;
-    float sa = sinf(PI_F * pa), sb = sinf(PI_F * pb);
-    return delay_read(&p->d, 2.f + p->win * pa) * sa * sa + delay_read(&p->d, 2.f + p->win * pb) * sb * sb;
-}
+float pitch_tick(PitchShift *p, float x, float ratio);
 
 /* Turn on flush-to-zero for the calling thread so decaying tails never hit slow denormals. */
 void dsp_denormals_off(void);
