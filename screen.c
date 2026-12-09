@@ -82,7 +82,16 @@ static void draw_case(void)
         dr_blend(14, y, SCR_W - 28, 2, col(214, 216, 222), 1.f);
         dr_blend(14, y + 10, SCR_W - 28, 2, col(96, 98, 104), 1.f);
         dr_blend(14, y + 5, SCR_W - 28, 2, col(70, 72, 78), 1.f);
+        /* the threaded strip, with a mounting hole every few HP and small HP ticks */
+        dr_blend(14, y + 4, SCR_W - 28, 4, col(52, 54, 58), 1.f);
+        for (int x = 22; x < SCR_W - 20; x += 10) {
+            dr_round(x - 2, y + 4, 5, 4, 2, col(20, 20, 22), 1.f);
+            dr_vline(x, y + 1, y + 2, col(60, 62, 66), 0.6f);
+        }
     }
+    /* depth: the back of the case falls into shadow toward the bottom */
+    for (int y = MOD_Y; y < RAIL_B; y++) dr_blend(14, y, SCR_W - 28, 1, col(0, 0, 0), 0.25f * (float)(y - MOD_Y) / MOD_H);
+    dr_blend(14, MOD_Y, SCR_W - 28, 3, col(0, 0, 0), 0.5f);
 }
 
 /* ---------- panel parts ---------- */
@@ -433,21 +442,28 @@ static Jacks util_module(int x, int y, int w, int h, const char *title, const ch
     jack(cx, j.in_y);
     return j;
 }
+/* a patch cable with some weight: it leaves each jack downward, hangs in a
+ * soft loop and casts a shadow; moulded plugs with a ribbed boot */
 static void cable(float x0, float y0, float x1, float y1, Col c, float sag)
 {
-    float px = x0, py = y0 + 6;
-    for (int k = 1; k <= 24; k++) {
-        float u = (float)k / 24.f, x = x0 + (x1 - x0) * u, y = y0 + 6 + (y1 - y0) * u + sag * 4.f * u * (1 - u);
-        dr_line(px + 1.5f, py + 2.5f, x + 1.5f, y + 2.5f, col(0, 0, 0), 0.35f, 4.5f);
-        dr_line(px, py, x, y, c, 1.f, 3.8f);
-        dr_line(px - 0.8f, py - 0.8f, x - 0.8f, y - 0.8f, col_mix(c, col(255, 255, 255), 0.55f), 0.45f, 1.f);
-        px = x; py = y;
+    float sg = sag * 0.9f + 3.f, pts[33][2];
+    for (int k = 0; k <= 32; k++) {
+        float u = (float)k / 32.f;
+        pts[k][0] = x0 + (x1 - x0) * (u - 0.12f * sinf(2.f * PI_ * u));
+        pts[k][1] = y0 + 12 + (y1 - y0) * u + sg * 4.f * u * (1 - u);
     }
-    for (int e = 0; e < 2; e++) {   /* plugs */
+    Col hi = col_mix(c, col(255, 255, 255), 0.6f), lo = col_scale(c, 0.7f);
+    for (int k = 1; k <= 32; k++) dr_line(pts[k - 1][0] + 2.5f, pts[k - 1][1] + 4.f, pts[k][0] + 2.5f, pts[k][1] + 4.f, col(0, 0, 0), 0.3f, 6.f);
+    for (int k = 1; k <= 32; k++) dr_line(pts[k - 1][0], pts[k - 1][1], pts[k][0], pts[k][1], lo, 1.f, 4.6f);
+    for (int k = 1; k <= 32; k++) dr_line(pts[k - 1][0], pts[k - 1][1], pts[k][0], pts[k][1], c, 1.f, 3.2f);
+    for (int k = 1; k <= 32; k++) dr_line(pts[k - 1][0] - 0.9f, pts[k - 1][1] - 0.9f, pts[k][0] - 0.9f, pts[k][1] - 0.9f, hi, 0.5f, 1.f);
+    for (int e = 0; e < 2; e++) {
         float x = e ? x1 : x0, y = e ? y1 : y0;
-        dr_round((int)x - 4, (int)y - 4, 8, 12, 2, col_scale(c, 0.75f), 1.f);
-        dr_blend((int)x - 4, (int)y - 4, 2, 12, col(255, 255, 255), 0.25f);
-        dr_disc(x, y, 3.f, col(40, 40, 44), 1.f);
+        dr_disc(x, y, 4.2f, col(30, 30, 34), 1.f);
+        dr_round((int)x - 3, (int)y + 2, 7, 11, 2, col(36, 36, 40), 1.f);
+        dr_round((int)x - 2, (int)y + 11, 5, 4, 1, col_scale(c, 0.8f), 1.f);
+        dr_blend((int)x - 3, (int)y + 3, 1, 9, col(255, 255, 255), 0.2f);
+        for (int r = 0; r < 3; r++) dr_hline((int)x - 3, (int)x + 3, (int)y + 5 + r * 2, col(0, 0, 0), 0.4f);
     }
 }
 
@@ -478,6 +494,14 @@ static void rack_row(const UiState *u)
         for (int i = 0; i < NSLOTS; i++)
             if (i != u->sel_slot) dr_blend(slot_x(i), MOD_Y, SLOT_W, MOD_H, col(0, 0, 0), 0.16f);
     nodes[nn++] = util_module(X0 + IN_W + NSLOTS * SLOT_W, MOD_Y, IN_W, MOD_H, u->line_out ? "LINE" : "OUT", "LEVEL", lvl_k, show_out, clip_out_t);
+    {   /* every panel is screwed to the rails, top and bottom */
+        for (int i = -1; i <= NSLOTS; i++) {
+            int x = i < 0 ? X0 : i == NSLOTS ? X0 + IN_W + NSLOTS * SLOT_W : slot_x(i), w = (i < 0 || i == NSLOTS) ? IN_W : SLOT_W;
+            if (i >= 0 && i < NSLOTS && (!engine_fx(i) || i == lifted)) continue;
+            screw((float)x + 6.f, CASE_TOP + 6.f);
+            screw((float)(x + w) - 6.f, RAIL_B + 6.f);
+        }
+    }
     for (int c = 0; c + 1 < nn; c++) {
         float dx = nodes[c + 1].in_x - nodes[c].out_x;
         cable(nodes[c].out_x, nodes[c].out_y, nodes[c + 1].in_x, nodes[c + 1].in_y, CABLE[c % 8], 9.f + 5.f * (float)(c % 3) + dx * 0.04f);
@@ -514,43 +538,66 @@ static void rack_row(const UiState *u)
 
 /* ---------- header and footer ---------- */
 
+/* text that glows a little, like a display */
+static void glow_text(int x, int y, const char *s, int sc, Col c, float a)
+{
+    for (int dy = -1; dy <= 1; dy++)
+        for (int dx = -1; dx <= 1; dx++) if (dx || dy) dr_text(x + dx, y + dy, s, sc, c, 0.12f * a);
+    dr_text(x, y, s, sc, col_mix(c, col(255, 255, 255), 0.25f), a);
+}
+
+/* the header is a display module: the patch in a glass window, then readouts */
 static void header(const UiState *u)
 {
-    dr_blend(0, 0, SCR_W, 32, col(16, 16, 18), 1.f);
-    dr_text(12, 7, "R A C K", 1, ORANGE, 1.f);
+    const Col VFD = { 255, 190, 110 };
+    dr_blend(0, 0, SCR_W, 33, col(14, 14, 16), 1.f);
+    dr_round(6, 3, 244, 27, 4, col(6, 8, 9), 1.f);
+    dr_round_line(6, 3, 244, 27, 4, col(60, 62, 66), 1.f);
+    dr_blend(8, 4, 240, 1, col(255, 255, 255), 0.06f);
     char buf[96];
-    if (u->scratch) snprintf(buf, sizeof(buf), "NEW");
-    else snprintf(buf, sizeof(buf), "%02d", u->patch + 1);
-    dr_text(70, 3, buf, 2, u->scratch ? AMBER : GREY, 1.f);   /* the patch, big */
-    int nx = 70 + dr_text_w(buf, 2) + 10;
-    int w = dr_text(nx, 3, u->patch_name ? u->patch_name : "", 2, SILK, 1.f);
-    if (u->edited) dr_text(nx + w + 4, 3, "*", 2, AMBER, 1.f);
+    float blink = 0.65f + 0.3f * sinf((float)u->t * 3);
+    if (!u->a.out_ok) glow_text(14, 12, "NO SOUND OUTPUT - CHECK ADAPTER", 1, RED, blink);
+    else if (!u->a.in_ok) glow_text(14, 12, "NO INPUT YET - PLUG IN ADAPTER", 1, AMBER, blink);
+    else {
+        if (u->scratch) snprintf(buf, sizeof(buf), "NEW");
+        else snprintf(buf, sizeof(buf), "%02d", u->patch + 1);
+        glow_text(13, 9, buf, 2, col_scale(VFD, 0.6f), 1.f);
+        int nx = 13 + dr_text_w(buf, 2) + 8, room = 244 - (nx - 6) - (u->edited ? 16 : 6);
+        char name[40];
+        snprintf(name, sizeof(name), "%s", u->patch_name ? u->patch_name : "");
+        while (name[0] && dr_text_w(name, 2) > room) name[strlen(name) - 1] = 0;   /* a long name is shortened */
+        int w = dr_text_w(name, 2);
+        glow_text(nx, 9, name, 2, VFD, 1.f);
+        if (u->edited) glow_text(nx + w + 3, 9, "*", 2, AMBER, 1.f);
+    }
+    /* readouts */
+    char used[12] = "";
+    if (u->input_mode == INPUT_AUTO)
+        snprintf(used, sizeof(used), u->m.input_used == INPUT_LEFT ? " L" : u->m.input_used == INPUT_RIGHT ? " R" : " ST");
+    char in_s[16], tr[12], lv[12], cpu[16], out_s[16];
+    snprintf(in_s, sizeof(in_s), "%s%s", INPUT_MODE_NAMES[u->input_mode], used);
+    snprintf(tr, sizeof(tr), "%+d", (int)lrintf(u->trim_db));
+    snprintf(lv, sizeof(lv), "%+d", (int)lrintf(u->level_db));
+    snprintf(out_s, sizeof(out_s), "%s", u->line_out ? "LINE" : u->a.out_label);
+    const char *third = "CPU";
+    Col third_c = VFD;
+    if (u->line_out) {   /* for setting levels on an iPad or recorder: the output's peak */
+        float pk = hold_out > 1e-4f ? 20.f * log10f(hold_out) : -99.f;
+        third = "PEAK";
+        if (pk > -60.f) snprintf(cpu, sizeof(cpu), "%d", (int)lrintf(pk));
+        else snprintf(cpu, sizeof(cpu), "--");
+        if (pk > -3.f) third_c = AMBER;
+    } else snprintf(cpu, sizeof(cpu), "%d%%", (int)lrintf(u->a.load * 100.f));
+    dr_text(260, 5, "IN", 1, GREY, 0.8f);     dr_text(260, 17, in_s, 1, SILK, 0.85f);
+    dr_text(310, 5, "TRIM", 1, GREY, 0.8f);   glow_text(310, 17, tr, 1, VFD, 0.9f);
+    dr_text(344, 5, "LEVEL", 1, GREY, 0.8f);  glow_text(344, 17, lv, 1, VFD, 0.9f);
+    dr_text(382, 5, third, 1, GREY, 0.8f);    glow_text(382, 17, cpu, 1, third_c, 0.9f);
+    dr_text(420, 5, "OUT", 1, GREY, 0.8f);    dr_text(420, 17, out_s, 1, SILK, 0.85f);
     if (u->battery >= 0) {
         snprintf(buf, sizeof(buf), "%s%d%%", u->charging ? "+" : "", u->battery);
-        Col bc = u->battery <= 15 && !u->charging ? AMBER : GREY;
-        int bw = dr_text_w(buf, 1);
-        dr_text_r(SCR_W - 10, 6, buf, 1, bc, 1.f);
-        int bx = SCR_W - 10 - bw - 22, by = 5;
-        dr_round_line(bx, by, 16, 9, 2, bc, 0.9f);
-        dr_blend(bx + 16, by + 3, 2, 3, bc, 0.9f);
-        dr_blend(bx + 2, by + 2, (int)(12.f * (float)u->battery / 100.f + 0.5f), 5, bc, 0.9f);
-    }
-    if (!u->a.out_ok) dr_text(12, 22, "NO SOUND OUTPUT FOUND - CHECK THE ADAPTER", 1, RED, 0.7f + 0.3f * sinf((float)u->t * 3));
-    else if (!u->a.in_ok) dr_text(12, 22, "NO INPUT YET - PLUG IN THE ADAPTER", 1, AMBER, 0.65f + 0.3f * sinf((float)u->t * 3));
-    else {
-        char used[12] = "";
-        if (u->input_mode == INPUT_AUTO)
-            snprintf(used, sizeof(used), u->m.input_used == INPUT_LEFT ? " L" : u->m.input_used == INPUT_RIGHT ? " R" : " ST");
-        snprintf(buf, sizeof(buf), "TRIM %+d  LEVEL %+d  IN %s%s  OUT %s  CPU %d%%  %d MS",
-                 (int)lrintf(u->trim_db), (int)lrintf(u->level_db), INPUT_MODE_NAMES[u->input_mode], used,
-                 u->line_out ? "LINE" : u->a.out_label, (int)lrintf(u->a.load * 100.f), (int)lrintf(u->a.latency_ms));
-        int w2 = dr_text(12, 22, buf, 1, GREY, 1.f);
-        if (u->line_out) {   /* for setting levels on an iPad or recorder */
-            float pk = hold_out > 1e-4f ? 20.f * log10f(hold_out) : -99.f;
-            if (pk > -60.f) snprintf(buf, sizeof(buf), "PEAK %d", (int)lrintf(pk));
-            else snprintf(buf, sizeof(buf), "PEAK --");
-            dr_text(12 + w2 + 10, 22, buf, 1, pk > -3.f ? AMBER : SILK, 1.f);
-        }
+        Col bc = u->battery <= 15 && !u->charging ? AMBER : VFD;
+        dr_text_r(SCR_W - 6, 5, "BATT", 1, GREY, 0.8f);
+        glow_text(SCR_W - 6 - dr_text_w(buf, 1), 17, buf, 1, bc, 0.9f);
     }
 }
 
@@ -565,7 +612,53 @@ static void footer(const UiState *u, const char *desc, const char *keys)
     } else if (u->toast && u->toast[0] && u->toast_a > 0) {
         dr_text_c(SCR_W / 2, 346, u->toast, 1, WARM, u->toast_a);
     } else if (desc) dr_text_c(SCR_W / 2, 346, desc, 1, SILK, 0.75f);
-    if (keys) dr_text_c(SCR_W / 2, 366, keys, 1, SILK, 0.9f);
+    if (!keys) return;
+    /* button legends as little keycaps, like the print under a synth's buttons */
+    char tok[8][48];
+    int nt = 0;
+    const char *p = keys;
+    while (*p && nt < 8) {
+        while (*p == ' ') p++;
+        const char *e = strstr(p, "   ");
+        int n = e ? (int)(e - p) : (int)strlen(p);
+        snprintf(tok[nt++], sizeof(tok[0]), "%.*s", n, p);
+        p += n;
+    }
+    char cap[8][24], lab[8][48];
+    int cw[8], tw[8], total = 0;
+    for (int i = 0; i < nt; i++) {
+        /* the cap holds the leading button names (A, B, X, Y, L1, R1, START, SELECT, arrows) */
+        int n = 0;
+        const char *q = tok[i];
+        cap[i][0] = 0;
+        while (*q) {
+            const char *sp = strchr(q, ' ');
+            int len = sp ? (int)(sp - q) : (int)strlen(q);
+            char wd[16];
+            snprintf(wd, sizeof(wd), "%.*s", len, q);
+            int is_key = (len == 1 && strchr("ABXY", wd[0])) || !strcmp(wd, "L1") || !strcmp(wd, "R1") || !strcmp(wd, "L2") ||
+                         !strcmp(wd, "R2") || !strcmp(wd, "START") || !strcmp(wd, "SELECT") || (unsigned char)wd[0] < 32;
+            if (!is_key) break;
+            n += snprintf(cap[i] + n, sizeof(cap[0]) - (size_t)n, "%s%s", n ? " " : "", wd);
+            q += len;
+            while (*q == ' ') q++;
+        }
+        snprintf(lab[i], sizeof(lab[0]), "%s", q);
+        cw[i] = cap[i][0] ? dr_text_w(cap[i], 1) + 8 : 0;
+        tw[i] = cw[i] + (lab[i][0] ? dr_text_w(lab[i], 1) + (cw[i] ? 4 : 0) : 0);
+        total += tw[i] + (i ? 12 : 0);
+    }
+    if (total > SCR_W - 16) { dr_text_c(SCR_W / 2, 366, keys, 1, SILK, 0.9f); return; }
+    int x = SCR_W / 2 - total / 2, y = 364;
+    for (int i = 0; i < nt; i++) {
+        if (cw[i]) {
+            dr_round(x, y - 3, cw[i], 13, 3, col(46, 46, 52), 1.f);
+            dr_blend(x + 1, y + 8, cw[i] - 2, 1, col(0, 0, 0), 0.4f);
+            dr_text(x + 4, y, cap[i], 1, SILK, 1.f);
+        }
+        if (lab[i][0]) dr_text(x + cw[i] + (cw[i] ? 4 : 0), y, lab[i], 1, SILK, 0.85f);
+        x += tw[i] + 12;
+    }
 }
 
 static void dim_case(float a) { dr_blend(0, CASE_TOP, SCR_W, SCR_H - CASE_TOP, col(0, 0, 0), a); }
@@ -877,7 +970,7 @@ static void guide(const UiState *u)
         snprintf(one, sizeof(one), "%s%s", i ? " / " : "", o[i].label);
         strncat(all, one, sizeof(all) - strlen(all) - 1);
     }
-    snprintf(buf, sizeof(buf), "FOUND: %.50s   DRIVER %s", all, u->a.driver);
+    snprintf(buf, sizeof(buf), "FOUND: %.40s   DRIVER %s   %d MS", all, u->a.driver, (int)lrintf(u->a.latency_ms));
     dr_text(x + 16, yy + 36, buf, 1, GREY, 0.7f);
 }
 
@@ -960,7 +1053,7 @@ void screen_draw(uint32_t *fb, const UiState *u)
                 snprintf(kb, sizeof(kb), G_UP G_DOWN " CHOOSE   A OK   B BACK");
             } else if (!d) {
                 snprintf(desc, sizeof(desc), "SLOT %d IS EMPTY", u->sel_slot + 1);
-                snprintf(kb, sizeof(kb), G_LEFT G_RIGHT " SLOT   A ADD A MODULE   R1 VIEW   HOLD SELECT: GUIDE");
+                snprintf(kb, sizeof(kb), G_LEFT G_RIGHT " SLOT   A ADD A MODULE   R1 VIEW   SELECT HOLD: GUIDE");
             } else {
                 snprintf(desc, sizeof(desc), "%s  -  %s", d->name, d->about);
                 const char *a = d->action ? d->action : d->tap_param >= 0 ? "TAP" : NULL;
