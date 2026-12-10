@@ -30,6 +30,7 @@ static volatile int recording;
 static volatile float live_peak;       /* for the meter */
 static volatile Uint64 cb_first, cb_last, cb_max_gap;
 static volatile int cb_count, cb_frames_min = 1 << 30, cb_frames_max;
+static int in_ch = 2, in_s16;          /* what the open device delivers: channels, 16-bit or float */
 
 static const Col BG = { 10, 10, 12 }, PANEL = { 30, 31, 35 }, EDGE_C = { 62, 63, 70 }, SILK = { 232, 232, 236 },
                  GREY = { 140, 140, 146 }, ORANGE = { 255, 170, 70 }, GREEN = { 90, 230, 120 }, AMBER = { 255, 190, 60 },
@@ -50,22 +51,28 @@ static void capture_cb(void *ud, Uint8 *stream, int len)
 {
     (void)ud;
     Uint64 now = SDL_GetPerformanceCounter();
-    int frames = len / (int)(2 * sizeof(float));
+    int frames;
     if (cb_count == 0) cb_first = now;
     else if (now - cb_last > cb_max_gap) cb_max_gap = now - cb_last;
     cb_last = now;
     cb_count++;
+    int bytes = in_s16 ? 2 : 4;
+    frames = len / (in_ch * bytes);
+    float pk = 0;
+    int n = rec_n, room = MAX_FRAMES - n, keep = recording ? (frames < room ? frames : room) : 0;
+    for (int i = 0; i < frames; i++) {
+        float lr[2];
+        for (int c = 0; c < 2; c++) {
+            int k = i * in_ch + (in_ch > 1 ? c : 0);   /* mono: the same on both sides */
+            lr[c] = in_s16 ? ((const Sint16 *)stream)[k] / 32768.f : ((const float *)stream)[k];
+            if (fabsf(lr[c]) > pk) pk = fabsf(lr[c]);
+        }
+        if (i < keep) { rec[(size_t)(n + i) * 2] = lr[0]; rec[(size_t)(n + i) * 2 + 1] = lr[1]; }
+    }
+    live_peak = pk;
     if (frames < cb_frames_min) cb_frames_min = frames;
     if (frames > cb_frames_max) cb_frames_max = frames;
-    const float *in = (const float *)stream;
-    float pk = 0;
-    for (int i = 0; i < frames * 2; i++) { float a = fabsf(in[i]); if (a > pk) pk = a; }
-    live_peak = pk;
-    if (!recording) return;
-    int n = rec_n, room = MAX_FRAMES - n;
-    if (frames > room) frames = room;
-    if (frames > 0) memcpy(rec + (size_t)n * 2, in, (size_t)frames * 2 * sizeof(float));
-    rec_n = n + frames;
+    if (keep > 0) rec_n = n + keep;
 }
 
 /* ---------- measuring ---------- */
@@ -256,14 +263,45 @@ int mictest_run(uint32_t *fb, void (*present)(void), volatile int *running)
     char chosen_name[128];
     snprintf(chosen_name, sizeof(chosen_name), "%s", chosen ? chosen : "(system default)");
 
+    /* ways to open it, most like SKIFF first. The first that opens is used.
+     * dev: the ALSA device SDL should open (NULL: the one SDL picked by name) */
+    static const struct { const char *dev; int s16, ch, samples; } WAYS[] = {
+        { NULL, 0, 2, BLOCK },               /* exactly how SKIFF opens it */
+        { "default", 1, 2, 1024 }, { "default", 1, 1, 1024 },
+        { "plughw:0,0", 0, 2, BLOCK }, { "plughw:0,0", 1, 2, 1024 }, { "plughw:0,0", 1, 1, 1024 },
+        { "hw:0,0", 1, 2, 1024 }, { "hw:0,0", 1, 2, 512 }, { "hw:0,0", 1, 1, 1024 },
+        { "default", 1, 2, 2048 }, { "plughw:0,0", 1, 2, 2048 }, { "hw:0,0", 1, 2, 2048 },
+        { "plughw:0,0", 1, 2, 4096 }, { "hw:0,0", 1, 2, 4096 },
+    };
+    const int nways = (int)(sizeof(WAYS) / sizeof(WAYS[0]));
+    char tried[nways][160];
+    int ntried = 0, way = -1;
     SDL_AudioSpec want, have;
-    SDL_zero(want); SDL_zero(have);
-    want.freq = RATE; want.format = AUDIO_F32SYS; want.channels = 2; want.samples = BLOCK;
-    want.callback = capture_cb;
-    SDL_AudioDeviceID dev = SDL_OpenAudioDevice(chosen, 1, &want, &have, 0);
+    SDL_AudioDeviceID dev = 0;
     char open_err[200] = "";
-    if (!dev) snprintf(open_err, sizeof(open_err), "%s", SDL_GetError());
-    nlog("mic open: %s (%s)", dev ? "yes" : "NO", dev ? chosen_name : open_err);
+    for (int k = 0; k < nways && !dev && *running; k++) {
+        dr_target(fb);
+        panel("MIC TEST");
+        dr_text_c(SCR_W / 2, 150, "FINDING A WAY TO OPEN THE MIC", 2, SILK, 1.f);
+        char b[32]; snprintf(b, sizeof(b), "TRY %d OF %d", k + 1, nways);
+        dr_text_c(SCR_W / 2, 190, b, 1, GREY, 1.f);
+        present();
+        SDL_zero(want); SDL_zero(have);
+        want.freq = RATE; want.format = WAYS[k].s16 ? AUDIO_S16SYS : AUDIO_F32SYS;
+        want.channels = (Uint8)WAYS[k].ch; want.samples = (Uint16)WAYS[k].samples;
+        want.callback = capture_cb;
+        in_ch = WAYS[k].ch; in_s16 = WAYS[k].s16;
+        if (WAYS[k].dev) setenv("AUDIODEV", WAYS[k].dev, 1);
+        dev = SDL_OpenAudioDevice(WAYS[k].dev ? NULL : chosen, 1, &want, &have, 0);
+        if (WAYS[k].dev) unsetenv("AUDIODEV");
+        snprintf(tried[ntried++], sizeof(tried[0]), "%-12s %s %dch %4d frames: %s",
+                 WAYS[k].dev ? WAYS[k].dev : "(as SKIFF)", WAYS[k].s16 ? "16-bit" : "float ", WAYS[k].ch, WAYS[k].samples,
+                 dev ? "OPENED" : SDL_GetError());
+        nlog("  %s", tried[ntried - 1]);
+        if (dev) way = k;
+        else if (k == 0) snprintf(open_err, sizeof(open_err), "%s", SDL_GetError());
+    }
+    nlog("mic open: %s", dev ? "yes" : "NO");
 
     char hw[4096] = "";
     int hw_done = 0;
@@ -325,6 +363,7 @@ int mictest_run(uint32_t *fb, void (*present)(void), volatile int *running)
     int heard = complete && loud > hiss + 12.0;
     const char *chan;
     if (!complete) chan = "?";
+    else if (way >= 0 && WAYS[way].ch == 1) chan = "MONO (OPENED AS ONE CHANNEL)";
     else if (db(sound.rms[1]) < -100 && db(sound.rms[0]) > -100) chan = "LEFT ONLY (RIGHT SILENT)";
     else if (db(sound.rms[0]) < -100 && db(sound.rms[1]) > -100) chan = "RIGHT ONLY (LEFT SILENT)";
     else if (sound.side_diff < -60) chan = "MONO (BOTH SIDES THE SAME)";
@@ -353,7 +392,9 @@ int mictest_run(uint32_t *fb, void (*present)(void), volatile int *running)
         fprintf(f, "  inputs SDL lists (%d):\n", ni);
         for (int i = 0; i < ni; i++) fprintf(f, "    %s\n", SDL_GetAudioDeviceName(i, 1) ? SDL_GetAudioDeviceName(i, 1) : "?");
         fprintf(f, "  used: %s%s\n", chosen_name, adapter ? "  (a USB adapter was plugged in too)" : "");
-        fprintf(f, "  asked for: %d Hz, float, 2 ch, %d frames\n", RATE, BLOCK);
+        fprintf(f, "  ways tried:\n");
+        for (int k = 0; k < ntried; k++) fprintf(f, "    %s\n", tried[k]);
+        if (way >= 0) fprintf(f, "  recorded with: way %d\n", way + 1);
         if (dev) fprintf(f, "  SDL gave:  %d Hz, format 0x%x, %d ch, %d frames\n", have.freq, have.format, have.channels, have.samples);
         fprintf(f, "  hardware format while recording (kernel):\n%s\n", hw[0] ? hw : "  (none found)\n");
 
@@ -378,7 +419,17 @@ int mictest_run(uint32_t *fb, void (*present)(void), volatile int *running)
             fprintf(f, "  clipped: %d\n\n", r->clipped);
         }
 
-        fprintf(f, "SOUND CARDS\n");
+        fprintf(f, "WHO HAS THE SOUND CARD OPEN (after the test)\n");
+        append_cmd(f, "for p in /proc/[0-9]*; do for d in $p/fd/*; do l=$(readlink $d 2>/dev/null); case \"$l\" in /dev/snd/*) echo \"${p#/proc/} $(tr '\\0' ' ' < $p/cmdline 2>/dev/null) -> $l\";; esac; done; done 2>/dev/null", 40);
+        fprintf(f, "\nCAPTURE STATUS\n");
+        append_cmd(f, "for s in /proc/asound/card*/pcm*c/sub*/status; do echo \"$s: $(tr '\\n' ' ' < $s)\"; done 2>&1", 20);
+        fprintf(f, "\nARECORD (the system's own recorder, 1 second each)\n");
+        append_cmd(f, "command -v arecord || echo 'no arecord here'", 2);
+        append_cmd(f, "arecord -l 2>&1", 12);
+        append_cmd(f, "for d in default plughw:0,0 hw:0,0; do for c in 2 1; do printf '%s %sch: ' $d $c; arecord -D $d -f S16_LE -r 48000 -c $c -d 1 /tmp/skiff-arec.wav >/tmp/skiff-arec.txt 2>&1 && echo OK || tr '\\n' ' ' < /tmp/skiff-arec.txt; echo; done; done; rm -f /tmp/skiff-arec.wav /tmp/skiff-arec.txt", 20);
+        fprintf(f, "\nALSA SETTINGS FILES\n");
+        append_cmd(f, "ls -l /etc/asound.conf /usr/share/alsa/alsa.conf /etc/alsa 2>&1; cat /etc/asound.conf 2>/dev/null", 60);
+        fprintf(f, "\nSOUND CARDS\n");
         append_file(f, "/proc/asound/cards", 20);
         fprintf(f, "\nPCM DEVICES\n");
         append_file(f, "/proc/asound/pcm", 20);
@@ -394,8 +445,9 @@ int mictest_run(uint32_t *fb, void (*present)(void), volatile int *running)
     s.ok = dev && complete;
 #define ADD(c_, ...) do { snprintf(s.line[s.n], sizeof(s.line[0]), __VA_ARGS__); s.c[s.n] = (c_); s.n++; } while (0)
     if (!dev) {
-        ADD(RED, "THE MIC WOULDN'T OPEN");
+        ADD(RED, "THE MIC WOULDN'T OPEN, %d WAYS TRIED", ntried);
         ADD(GREY, "%.60s", open_err);
+        ADD(SILK, "THE REPORT NOTES WHY - SEND IT TO CLAUDE");
     } else if (!complete) {
         ADD(RED, "THE MIC STOPPED SENDING SOUND");
         ADD(GREY, "GOT %.1f OF %.0f SECONDS", rec_n / (double)RATE, TOTAL_S);
