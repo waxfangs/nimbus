@@ -317,7 +317,23 @@ cheap plug-in) between the two.
 
 If something's wrong, send skiff-log.txt from this folder.
 
-MIC TEST (for CATCH, coming later)
+THE MAIN MENU
+Press MENU (or Select + Right, on a pad without a MENU button) for SKIFF's
+main menu: CATCH, VIEW, PATCHES and BRIGHTNESS (Left / Right changes it).
+B or MENU closes it. Select + Up / Down still changes the brightness too.
+
+CATCH (in progress)
+CATCH records a sound with the Brick's built-in mic. Open it from the main
+menu. While CATCH is open the rack goes quiet and the live input rests.
+  A           record; A again stops (up to 60 seconds)
+  Up / Down   the mic's level - if the meter turns red, turn it down
+  A           after recording: play the take / stop
+  X           record again (the take is replaced)
+  B           back to the rack (the take is kept until you record again)
+Nothing plays while recording, so there's no feedback. Trimming, sending
+the take through your effects and saving it come next.
+
+MIC TEST (for CATCH)
 SKIFF MIC TEST checks the Brick's built-in mic, nothing else. Unplug the
 adapter, start SKIFF MIC TEST from Ports, and follow the screen: about one
 second to settle, 3 seconds of quiet, then 8 seconds of making sound (talk,

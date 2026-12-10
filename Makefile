@@ -13,7 +13,7 @@ endif
 FX   = fx_registry.c fx_reverb.c fx_delay.c fx_mod.c fx_filter.c fx_texture.c fx_dynamics.c fx_strange.c fx_spectral.c fx_more.c dsp.c
 CORE = engine.c patch.c warp.c $(FX)
 UI   = screen.c view.c draw.c
-SRC  = main.c audio.c log.c battery.c surprise.c linemix.c volmon.c platform.c mictest.c $(UI) $(CORE)
+SRC  = main.c audio.c log.c battery.c surprise.c linemix.c volmon.c platform.c mictest.c catch.c $(UI) $(CORE)
 HDR  = $(wildcard *.h)
 
 skiff: $(SRC) $(HDR)

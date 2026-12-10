@@ -15,9 +15,11 @@
 #include "platform.h"
 #include "engine.h"
 #include "log.h"
+#include "catch.h"
 
 #define RING_FRAMES 16384            /* power of two */
 #define MAX_FRAMES 4096
+#define MAX_FRAMES_DECL 4096
 
 static AudioConfig cfg;
 static SDL_AudioDeviceID in_dev, out_dev;
@@ -26,6 +28,11 @@ static OutChoice out_open;           /* the output that is open now */
 static int out_fallback;
 static int in_frames, out_frames, rate;
 static double next_try;
+static volatile int hold_in;          /* CATCH has the mic: the live input stays closed */
+
+/* CATCH: the output crossfades between the rack and CATCH's take over ~20 ms */
+static float catch_mix;
+static float cb_l[MAX_FRAMES_DECL], cb_r[MAX_FRAMES_DECL];
 
 /* single-producer single-consumer ring of interleaved stereo frames */
 static float ring[RING_FRAMES * 2];
@@ -245,7 +252,20 @@ static void playback_cb(void *ud, Uint8 *stream, int len)
     }
     for (int i = got; i < frames; i++) buf_l[i] = buf_r[i] = 0.f;
 
-    engine_process(buf_l, buf_r, frames);
+    int cat = catch_active();
+    if (cat || catch_mix > 0.f) {
+        float step = 1.f / (0.02f * (float)rate);
+        if (catch_mix < 1.f) engine_process(buf_l, buf_r, frames);   /* the rack, fading out or back in */
+        catch_fill(cb_l, cb_r, frames);
+        for (int i = 0; i < frames; i++) {
+            catch_mix += cat ? step : -step;
+            if (catch_mix > 1.f) catch_mix = 1.f;
+            if (catch_mix < 0.f) catch_mix = 0.f;
+            buf_l[i] = buf_l[i] * (1.f - catch_mix) + cb_l[i] * catch_mix;
+            buf_r[i] = buf_r[i] * (1.f - catch_mix) + cb_r[i] * catch_mix;
+        }
+    } else
+        engine_process(buf_l, buf_r, frames);
 
     for (int i = 0; i < frames; i++) { out[2 * i] = buf_l[i]; out[2 * i + 1] = buf_r[i]; }
     for (int i = frames * 2; i < len / (int)sizeof(float); i++) out[i] = 0.f;
@@ -419,7 +439,7 @@ static void try_open(void)
 {
     list_devices();
     if (!out_dev) open_best_output();
-    if (!in_dev && strcmp(cfg.in_dev, "none") != 0) {
+    if (!in_dev && !hold_in && strcmp(cfg.in_dev, "none") != 0) {
         const char *nm = NULL;
         int n = SDL_GetNumAudioDevices(1);
         if (strcmp(cfg.in_dev, "auto") != 0) {
@@ -495,7 +515,7 @@ void audio_poll(double now)
         }
     }
     if (now < next_try) return;
-    if (in_dev && out_dev && !out_fallback) return;
+    if ((in_dev || hold_in) && out_dev && !out_fallback) return;
     next_try = now + 2.0;
     if (out_dev && out_fallback) {   /* the chosen output came back? */
         OutChoice o[MAX_OUTS];
@@ -523,6 +543,23 @@ void audio_device_event(int added, int iscapture, unsigned id)
         nlog("output unplugged");
     }
     next_try = 0;
+}
+
+void audio_hold_input(int on)
+{
+    if (on) {
+        hold_in = 1;
+        if (!in_dev) return;
+        if (out_dev) SDL_LockAudioDevice(out_dev);
+        SDL_AudioDeviceID d = in_dev;
+        in_dev = 0;
+        if (out_dev) SDL_UnlockAudioDevice(out_dev);
+        SDL_CloseAudioDevice(d);
+        nlog("input let go for CATCH");
+    } else {
+        hold_in = 0;
+        next_try = 0;   /* open it again on the next poll */
+    }
 }
 
 void audio_stop(void)

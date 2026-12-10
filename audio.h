@@ -41,6 +41,7 @@ void audio_poll(double now);                /* main loop: re-open missing device
 void audio_device_event(int added, int iscapture, unsigned id);
 void audio_stop(void);
 void audio_status(AudioStatus *s);
+void audio_hold_input(int on);              /* CATCH: close the live input and keep it closed */
 void audio_lock(void);
 void audio_unlock(void);
 

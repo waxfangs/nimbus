@@ -8,6 +8,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "screen.h"
+#include "catch.h"
 #include "patch.h"
 
 #define PI_ 3.14159265f
@@ -771,6 +772,144 @@ static void slot_menu(const UiState *u)
     }
 }
 
+/* ---------- the main menu (MENU button) ---------- */
+
+static void finish(int brightness);
+
+static void main_menu(const UiState *u)
+{
+    int w = 220, h = 150, x = SCR_W / 2 - w / 2, y = 92;
+    const Style *st = &RS[UTIL];
+    dr_round(x + 4, y + 6, w, h, 3, col(0, 0, 0), 0.6f);
+    faceplate(x, y, w, h, st);
+    screw((float)x + 7, (float)y + 7); screw((float)(x + w - 8), (float)y + 7);
+    screw((float)x + 7, (float)(y + h - 8)); screw((float)(x + w - 8), (float)(y + h - 8));
+    dr_blend(x + 1, y, w - 2, 4, ORANGE, 0.9f);
+    dr_text_c(x + w / 2, y + 8, "SKIFF", 1, st->ink, 0.8f);
+    oled(x + 14, y + 22, w - 28, h - 36);
+    char bright[32];
+    snprintf(bright, sizeof(bright), "BRIGHTNESS   " G_LEFT " %d " G_RIGHT, u->brightness);
+    const char *items[MAIN_COUNT] = { "CATCH", "VIEW", "PATCHES", bright };
+    const char *about[MAIN_COUNT] = { "RECORD A SOUND WITH THE MIC", "THE VISUALS", "LOAD, SAVE, SURPRISE ME", "" };
+    for (int i = 0; i < MAIN_COUNT; i++) {
+        int ry = y + 30 + i * 24, sel = i == u->main_sel;
+        if (sel) dr_blend(x + 16, ry - 4, w - 32, 22, OLED, 1.f);
+        dr_text(x + 24, ry, items[i], 1, sel ? OLED_BG : OLED, 1.f);
+        if (about[i][0]) dr_text(x + 24, ry + 9, about[i], 1, sel ? OLED_BG : OLED, sel ? 0.75f : 0.45f);
+    }
+}
+
+/* ---------- CATCH ---------- */
+
+void screen_catch(uint32_t *fb, const CatchUi *c)
+{
+    dr_target(fb);
+    if (bg) memcpy(fb, bg, sizeof(uint32_t) * SCR_W * SCR_H);
+    else draw_case();
+    dr_blend(0, 0, SCR_W, SCR_H, col(0, 0, 0), 0.55f);
+    const Style *st = &RS[UTIL];
+    int x = 18, y = 10, w = SCR_W - 36, h = 322;
+    big_module(x, y, w, h, st, "CATCH", 2);
+
+    /* the four steps; this stage only has the first */
+    static const char *STEP[4] = { "CAPTURE", "EDIT", "EFFECTS", "SAVE" };
+    int sw = 96, sx = SCR_W / 2 - (4 * sw + 3 * 8) / 2;
+    for (int i = 0; i < 4; i++) {
+        int bx = sx + i * (sw + 8), on = i == 0;
+        dr_round(bx, y + 34, sw, 15, 7, on ? ORANGE : col(50, 51, 56), on ? 1.f : 0.8f);
+        dr_text_c(bx + sw / 2, y + 38, STEP[i], 1, on ? col(30, 20, 10) : GREY, on ? 1.f : 0.6f);
+    }
+
+    /* the display: the waveform, or what the mic hears */
+    int dx = x + 22, dy = y + 60, dw = w - 44, dh = 150;
+    oled(dx, dy, dw, dh);
+    int mid = dy + dh / 2 + 6;   /* a line at the top for the label */
+    char big[48] = "", small[64] = "";
+    Col bc = OLED;
+    int cap = CATCH_MAX_PEAKS;
+    if (c->state == CATCH_NOMIC) {
+        snprintf(big, sizeof(big), "THE MIC WON'T OPEN");
+        snprintf(small, sizeof(small), "%.60s", c->error ? c->error : "");
+        bc = RED;
+    } else if (c->state == CATCH_READY) {
+        snprintf(big, sizeof(big), "READY");
+        snprintf(small, sizeof(small), "A TO RECORD - UP TO %d SECONDS", CATCH_MAX_S);
+    } else {
+        /* the waveform: while recording it grows across the whole minute, after it fills the window */
+        int n = c->npeaks;
+        if (c->state == CATCH_TAKE) cap = n > 0 ? n : 1;
+        dr_hline(dx + 4, dx + dw - 5, mid, OLED, 0.2f);
+        for (int px = 0; px < dw - 8; px++) {
+            int a = (int)((long)px * cap / (dw - 8)), b = (int)((long)(px + 1) * cap / (dw - 8));
+            if (a >= n) break;
+            if (b <= a) b = a + 1;
+            float pk = 0;
+            for (int k = a; k < b && k < n; k++) if (c->peaks[k] > pk) pk = c->peaks[k];
+            float hgt = sqrtf(pk);   /* a gentle curve: quiet sounds show, the mic's hiss stays a thin line */
+            if (hgt > 1) hgt = 1;
+            int hh = (int)(hgt * (dh / 2 - 16));
+            int played = c->state == CATCH_TAKE && c->playing && px < (int)(c->play_pos * (dw - 8));
+            Col wc = c->state == CATCH_REC ? RED : played ? ORANGE : OLED;
+            if (hh > 0) dr_vline(dx + 4 + px, mid - hh, mid + hh, wc, pk >= 0.99f ? 1.f : 0.85f);
+        }
+        if (c->state == CATCH_TAKE && c->playing) {
+            int ph = dx + 4 + (int)(c->play_pos * (dw - 8));
+            dr_vline(ph, dy + 22, dy + dh - 5, WARM, 1.f);
+        }
+        if (c->state == CATCH_REC) {
+            float blink = 0.5f + 0.5f * sinf((float)c->t * 6.f);
+            dr_disc(dx + 16, dy + 14, 4.5f, RED, blink);
+            char t[32];
+            snprintf(t, sizeof(t), "REC  %02d:%02d / %02d:00", (int)c->rec_s / 60, (int)c->rec_s % 60, CATCH_MAX_S / 60);
+            dr_text(dx + 26, dy + 10, t, 1, RED, 1.f);
+        } else {
+            char t[48];
+            snprintf(t, sizeof(t), "TAKE  %.1f S%s%s", c->take_s, c->note && c->note[0] ? "   " : "", c->note ? c->note : "");
+            dr_text(dx + 10, dy + 10, t, 1, OLED, 0.9f);
+            if (c->playing) dr_text_r(dx + dw - 10, dy + 10, "PLAYING", 1, WARM, 1.f);
+        }
+    }
+    if (big[0]) {
+        glow_text(SCR_W / 2 - dr_text_w(big, 3) / 2, mid - 20, big, 3, bc, 1.f);
+        dr_text_c(SCR_W / 2, mid + 14, small, 1, OLED, 0.8f);
+    }
+
+    /* the mic's level and gain */
+    int my = dy + dh + 16, mx = dx, mw = dw - 150;
+    dr_text(mx, my - 1, "MIC", 1, GREY, 0.9f);
+    int bx = mx + 30, bw = mw - 30;
+    dr_round(bx, my - 3, bw, 12, 4, col(12, 12, 14), 1.f);
+    float lv = c->level > 1e-5f ? (20.f * log10f(c->level) + 60.f) / 60.f : 0.f;
+    if (lv < 0) lv = 0;
+    if (lv > 1) lv = 1;
+    if (c->state != CATCH_NOMIC && lv > 0.01f) {
+        Col lc = c->level >= 0.99f ? RED : lv > 0.8f ? AMBER : GREEN;
+        int lw = (int)(bw * lv);
+        dr_round(bx, my - 3, lw < 6 ? 6 : lw, 12, 4, lc, 0.95f);
+    }
+    char g[32];
+    if (c->gain >= 0) snprintf(g, sizeof(g), "LEVEL %d/%d", c->gain, c->gain_max);
+    else snprintf(g, sizeof(g), "LEVEL --");
+    dr_text_r(dx + dw, my - 1, g, 1, c->gain >= 0 ? SILK : GREY, 0.9f);
+    if (c->level >= 0.99f && c->state != CATCH_NOMIC) dr_text_c(SCR_W / 2, my + 16, "TOO LOUD - TURN THE LEVEL DOWN", 1, RED, 1.f);
+    else if (c->state == CATCH_REC) dr_text_c(SCR_W / 2, my + 16, "NOTHING PLAYS WHILE RECORDING", 1, GREY, 0.8f);
+
+    /* the bottom */
+    UiState u;
+    memset(&u, 0, sizeof(u));
+    u.t = c->t;
+    u.toast = c->toast;
+    u.toast_a = c->toast_a;
+    const char *desc = c->state == CATCH_TAKE ? "KEPT UNTIL YOU RECORD AGAIN" : c->state == CATCH_REC ? "" :
+                       c->state == CATCH_NOMIC ? "SEND SKIFF-LOG.TXT TO CLAUDE" : "THE BRICK'S OWN MIC";
+    const char *keys = c->state == CATCH_REC ? "A STOP" :
+                       c->state == CATCH_TAKE ? (c->gain >= 0 ? "A PLAY/STOP   X RECORD AGAIN   " G_UP G_DOWN " LEVEL   B BACK" : "A PLAY/STOP   X RECORD AGAIN   B BACK") :
+                       c->state == CATCH_NOMIC ? "B BACK" :
+                       c->gain >= 0 ? "A RECORD   " G_UP G_DOWN " MIC LEVEL   B BACK" : "A RECORD   B BACK";
+    footer(&u, desc, keys);
+    finish(c->brightness);
+}
+
 /* ---------- the catalogue: choosing a module ---------- */
 
 static const Col FAV_GOLD = { 255, 200, 80 };
@@ -961,7 +1100,7 @@ static void guide(const UiState *u)
         { "SEL + L2/R2", "OUTPUT LEVEL" },
         { "SEL + B", "INPUT: AUTO/STEREO/LEFT/RIGHT/MONO" },
         { "SEL + Y", "OUTPUT: ADAPTER / LINE OUT / BRICK" },   /* the Pi's names replace this below */
-        { "SEL + " G_UP " " G_DOWN, "SCREEN BRIGHTNESS" },
+        { "MENU / SEL+" G_RIGHT, "MAIN MENU: CATCH, VIEW, PATCHES, BRIGHTNESS" },
         { "SEL + START", "QUIT" },
     };
     int n = (int)(sizeof(L) / sizeof(L[0]));
@@ -1087,8 +1226,13 @@ void screen_draw(uint32_t *fb, const UiState *u)
                 if (a) snprintf(xs, sizeof(xs), "   X %s", a);
                 snprintf(kb, sizeof(kb), G_LEFT G_RIGHT " SLOT   A MENU   B ON/OFF   " G_DOWN " ADJUST%s", xs);
             }
-            footer(u, desc, kb);
+            if (u->mode == M_MAIN) {
+                snprintf(kb, sizeof(kb), G_UP G_DOWN " CHOOSE   A OK   B BACK");
+                dim_case(0.5f);
+            }
+            footer(u, u->mode == M_MAIN ? NULL : desc, kb);
             if (u->mode == M_MENU) slot_menu(u);
+            if (u->mode == M_MAIN) main_menu(u);
         }
     }
     if (u->help) guide(u);
