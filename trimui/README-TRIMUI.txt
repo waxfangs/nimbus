@@ -14,7 +14,7 @@ PUTTING IT ON
    skiff-trimui-stock and unzip it. Inside is a folder called Apps.
 2. Put the Brick Pro's SD card in your computer. Copy the Apps folder onto
    the card (the top of the card), and say yes if it asks to merge folders.
-   That adds two apps: SKIFF and SKIFF BUTTONS.
+   That adds three apps: SKIFF, SKIFF BUTTONS and SKIFF MIC TEST.
 3. Card back in, then open Apps on the Brick Pro and start SKIFF.
 
 Plug the USB audio adapter into the Brick Pro's USB-C port, same as on the
@@ -111,3 +111,12 @@ you can delete the RACK and RACK BUTTONS folders from Apps.
 
 Your patches are in Apps/SKIFF/patches.txt. Copy it to keep it safe, or copy
 your Brick's patches.txt here to bring your patches across.
+
+
+SKIFF MIC TEST
+--------------
+A third app, SKIFF MIC TEST, checks the Brick Pro's built-in mic for the
+coming CATCH mode. Unplug the adapter, open it from Apps and follow the
+screen: settle, 3 seconds of quiet, 8 seconds of sound. Nothing plays back.
+It writes mictest.wav and mictest-report.txt into the SKIFF app folder
+(Apps/SKIFF).

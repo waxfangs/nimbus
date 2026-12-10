@@ -20,8 +20,9 @@
 #include "view.h"
 #include "platform.h"
 #include "warp.h"
+#include "mictest.h"
 
-#define VERSION "3.5.2"
+#define VERSION "3.5.3"
 
 enum { B_UP, B_DOWN, B_LEFT, B_RIGHT, B_A, B_B, B_X, B_Y,
        B_L1, B_R1, B_L2, B_R2, B_START, B_SELECT, B_MENU, B_COUNT };
@@ -1174,6 +1175,16 @@ int main(int argc, char **argv)
             if (!use_raw && SDL_IsGameController(i)) pad = SDL_GameControllerOpen(i);
             else joy = SDL_JoystickOpen(i);
         }
+    }
+
+    /* SKIFF MIC TEST: record the built-in mic once, write the report, and stop */
+    if (getenv("SKIFF_MICTEST")) {
+        int r = mictest_run(fb, present, &running);
+        if (pad) SDL_GameControllerClose(pad);
+        if (joy) SDL_JoystickClose(joy);
+        SDL_Quit();
+        nlog_close();
+        return r;
     }
 
     engine_init((float)acfg.rate);

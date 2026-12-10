@@ -1,0 +1,6 @@
+{
+    "label": "SKIFF MIC TEST",
+    "icon": "icon.png",
+    "launch": "launch.sh",
+    "description": "Check the built-in mic for SKIFF"
+}

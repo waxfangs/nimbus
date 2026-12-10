@@ -316,3 +316,12 @@ chargers. Run the Brick on battery, or put a ground-loop isolator (a small,
 cheap plug-in) between the two.
 
 If something's wrong, send skiff-log.txt from this folder.
+
+MIC TEST (for CATCH, coming later)
+SKIFF MIC TEST checks the Brick's built-in mic, nothing else. Unplug the
+adapter, start SKIFF MIC TEST from Ports, and follow the screen: about one
+second to settle, 3 seconds of quiet, then 8 seconds of making sound (talk,
+hum, clap, tap). Nothing plays back, so there's no feedback. It writes two
+files into the skiff folder: mictest.wav (exactly what the mic heard) and
+mictest-report.txt (speed, channels, levels, background hiss). SKIFF itself
+is unchanged.

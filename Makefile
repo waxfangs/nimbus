@@ -13,7 +13,7 @@ endif
 FX   = fx_registry.c fx_reverb.c fx_delay.c fx_mod.c fx_filter.c fx_texture.c fx_dynamics.c fx_strange.c fx_spectral.c fx_more.c dsp.c
 CORE = engine.c patch.c warp.c $(FX)
 UI   = screen.c view.c draw.c
-SRC  = main.c audio.c log.c battery.c surprise.c linemix.c volmon.c platform.c $(UI) $(CORE)
+SRC  = main.c audio.c log.c battery.c surprise.c linemix.c volmon.c platform.c mictest.c $(UI) $(CORE)
 HDR  = $(wildcard *.h)
 
 skiff: $(SRC) $(HDR)
@@ -21,9 +21,9 @@ skiff: $(SRC) $(HDR)
 
 port: skiff
 > rm -rf dist && mkdir -p dist/ports/skiff
-> cp SKIFF.sh SKIFF.sh.keys dist/ports/
+> cp SKIFF.sh SKIFF.sh.keys "SKIFF MIC TEST.sh" "SKIFF MIC TEST.sh.keys" dist/ports/
 > cp skiff controls.cfg README.txt dist/ports/skiff/
-> chmod +x dist/ports/SKIFF.sh dist/ports/skiff/skiff
+> chmod +x dist/ports/SKIFF.sh "dist/ports/SKIFF MIC TEST.sh" dist/ports/skiff/skiff
 
 # The Raspberry Pi box: the program, its settings and the pieces that start it at power-on
 pi: skiff
@@ -35,10 +35,11 @@ pi: skiff
 
 # The stock TrimUI system (Brick Pro): two apps to copy into the card's Apps folder
 trimui: skiff
-> rm -rf dist-trimui && mkdir -p dist-trimui/Apps/SKIFF dist-trimui/Apps/SKIFFBUTTONS
+> rm -rf dist-trimui && mkdir -p dist-trimui/Apps/SKIFF dist-trimui/Apps/SKIFFBUTTONS dist-trimui/Apps/SKIFFMICTEST
 > cp skiff README.txt trimui/README-TRIMUI.txt trimui/launch.sh trimui/config.json trimui/icon.png trimui/controls.cfg dist-trimui/Apps/SKIFF/
 > cp trimui/buttons/launch.sh trimui/buttons/config.json trimui/buttons/icon.png dist-trimui/Apps/SKIFFBUTTONS/
-> chmod +x dist-trimui/Apps/SKIFF/skiff dist-trimui/Apps/SKIFF/launch.sh dist-trimui/Apps/SKIFFBUTTONS/launch.sh
+> cp trimui/mictest/launch.sh trimui/mictest/config.json trimui/icon.png dist-trimui/Apps/SKIFFMICTEST/
+> chmod +x dist-trimui/Apps/SKIFFMICTEST/launch.sh dist-trimui/Apps/SKIFF/skiff dist-trimui/Apps/SKIFF/launch.sh dist-trimui/Apps/SKIFFBUTTONS/launch.sh
 
 # PC-only checks: every effect, the chain, and screen images
 test: $(CORE) $(HDR) test/fxtest.c test/enginetest.c
