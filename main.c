@@ -23,7 +23,7 @@
 #include "mictest.h"
 #include "catch.h"
 
-#define VERSION "3.6.0"
+#define VERSION "3.6.1"
 
 enum { B_UP, B_DOWN, B_LEFT, B_RIGHT, B_A, B_B, B_X, B_Y,
        B_L1, B_R1, B_L2, B_R2, B_START, B_SELECT, B_MENU, B_COUNT };
@@ -91,8 +91,6 @@ static char name_buf[PATCH_NAME], name_title[64];
 static int battery = -1, charging;
 static double battery_next;
 static int help_on;
-/* the main menu (MENU button) */
-static int main_sel;
 /* VIEW: style, colours, drift, and easing in when the rack is left alone */
 static int view_style = 0, view_palette = 0, view_drift = 0, view_auto = 0, view_bar_pinned = 0;
 static int view_idle_minutes = 3;
@@ -541,11 +539,9 @@ static void view_tick(double now)
     view_palette = rand() % VIEW_PALETTES;
 }
 
-/* ---------- CATCH and the main menu ---------- */
+/* ---------- CATCH (the tab left of the rack) ---------- */
 
 static void start_repeat(int b, double now);
-
-static void open_main(void) { mode = M_MAIN; main_sel = 0; }
 
 static void enter_catch(void)
 {
@@ -574,32 +570,7 @@ static void catch_press(int b, double now)
         catch_gain_step(b == B_UP ? 1 : -1);
         start_repeat(b, now);
         break;
-    case B_B: case B_L1: leave_catch(M_CHAIN); break;
-    case B_MENU: leave_catch(M_CHAIN); open_main(); break;
-    }
-}
-
-static void main_press(int b, double now)
-{
-    switch (b) {
-    case B_UP:   main_sel = (main_sel + MAIN_COUNT - 1) % MAIN_COUNT; break;
-    case B_DOWN: main_sel = (main_sel + 1) % MAIN_COUNT; break;
-    case B_LEFT: case B_RIGHT:
-        if (main_sel == MAIN_BRIGHTNESS) {
-            brightness += b == B_RIGHT ? 1 : -1;
-            brightness = brightness < 0 ? 0 : brightness > 4 ? 4 : brightness;
-            mark_dirty();
-        }
-        break;
-    case B_A:
-        switch (main_sel) {
-        case MAIN_CATCH:      enter_catch(); break;
-        case MAIN_VIEW:       open_view(now, 0); break;
-        case MAIN_PATCHES:    mode = M_PATCHES; patch_sel = cur_patch; break;
-        case MAIN_BRIGHTNESS: brightness = (brightness + 1) % 5; mark_dirty(); break;
-        }
-        break;
-    case B_B: mode = M_CHAIN; break;
+    case B_B: case B_R1: leave_catch(M_CHAIN); break;   /* R1: the tab to the right, the rack */
     }
 }
 
@@ -628,10 +599,10 @@ static void press(int b)
         toast_t = 1e6f;
         return;
     }
+    if (b == B_MENU) { brightness = (brightness + 1) % 5; say("BRIGHTNESS %d", brightness); mark_dirty(); return; }
     if (mode == M_CATCH) { if (b != B_SELECT && !held[B_SELECT]) catch_press(b, now); return; }   /* CATCH has its own buttons */
-    if (mode == M_VIEW && view_auto) { mode = M_CHAIN; view_auto = 0; return; }   /* VIEW came on by itself: any button goes back */
+    if (mode == M_VIEW && view_auto) { mode = M_CHAIN; view_auto = 0; return; }   /* VISUAL came on by itself: any button goes back */
     if (b == B_SELECT) { select_down_t = now; select_used = 0; return; }
-    if (b == B_MENU) { if (mode == M_MAIN) mode = M_CHAIN; else open_main(); return; }
 
     if (held[B_SELECT]) {   /* Select combos work everywhere */
         select_used = 1;
@@ -645,7 +616,6 @@ static void press(int b)
             break;
         case B_L1: step_patch(-1); break;
         case B_R1: step_patch(1); break;
-        case B_RIGHT: open_main(); break;   /* the main menu, for a pad without a MENU button */
         case B_X: mode = M_PATCHES; patch_sel = cur_patch; break;
         case B_A:
             if (now < save_confirm_until) { save_patch(cur_patch); save_confirm_until = 0; }
@@ -677,8 +647,6 @@ static void press(int b)
 
     const FxDef *d = sel_fx();
     switch (mode) {
-    case M_MAIN: main_press(b, now); break;
-
     case M_CHAIN:
         switch (b) {
         case B_LEFT:  sel_slot = (sel_slot + NSLOTS - 1) % NSLOTS; break;
@@ -687,7 +655,8 @@ static void press(int b)
         case B_B:     toggle_slot(); break;
         case B_X:     slot_action(now); break;
         case B_DOWN:  if (d) mode = M_SETTINGS; break;
-        case B_R1:    open_view(now, 0); break;
+        case B_R1:    open_view(now, 0); break;   /* the tabs: CATCH  RACK  VISUAL */
+        case B_L1:    enter_catch(); break;
         }
         break;
 
@@ -1373,7 +1342,7 @@ int main(int argc, char **argv)
         left_stick_tick();
         float warp_a = warp_tick(now);
         audio_poll(now);
-        if (held[B_SELECT] && !select_used && select_down_t >= 0 && now - select_down_t > 0.6 && mode != M_PICKER && mode != M_PATCHES && mode != M_NAME && mode != M_CATCH && mode != M_MAIN) help_on = 1;
+        if (held[B_SELECT] && !select_used && select_down_t >= 0 && now - select_down_t > 0.6 && mode != M_PICKER && mode != M_PATCHES && mode != M_NAME && mode != M_CATCH) help_on = 1;
         if (now >= battery_next) { battery_read(&battery, &charging); battery_next = now + 15.0; }
         if (platform_is_pi() && now >= health_next) {
             chip_temp = platform_temp_c();
@@ -1440,7 +1409,6 @@ int main(int argc, char **argv)
         ui.is_pi = platform_is_pi();
         ui.sticks = sticks_seen || warp_held;
         ui.stock = stock;
-        ui.main_sel = main_sel;
         ui.temp_c = chip_temp;
         ui.low_power = low_power;
         ui.slowed = slowed;
@@ -1480,6 +1448,16 @@ int main(int argc, char **argv)
             view_draw(fb, &v);
         } else
             screen_draw(fb, &ui);
+        {   /* the tabs along the bottom: CATCH  RACK  VISUAL */
+            static float vis_bar;
+            if (mode == M_CATCH) screen_tabs(fb, 0, 1.f);
+            else if (mode == M_CHAIN) screen_tabs(fb, 1, 1.f);
+            else if (mode == M_VIEW && !help_on) {
+                float want = view_bar_pinned || now < view_bar_until ? 1.f : 0.f;
+                vis_bar += (want - vis_bar) * fminf(1.f, (float)dt * 4.f);
+                screen_tabs(fb, 2, vis_bar);
+            }
+        }
         {   /* the volume cue: in quickly, held while the volume moves, then fades away */
             static int vpct, vmute;
             static double vshow = -10;

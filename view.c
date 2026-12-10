@@ -1,4 +1,4 @@
-/* SKIFF - VIEW: thirteen geometric pictures drawn from the sound.
+/* SKIFF - VISUAL (VIEW in the code): thirteen geometric pictures drawn from the sound.
  *
  * Every style reads the sound as 32 pitch ranges, each scaled to its own recent
  * loudest, so a quiet pad moves the picture as clearly as a loud one, and
@@ -580,8 +580,7 @@ static void bar(const ViewUi *u)
     float a = u->bar;
     if (a > 0.01f) {
         for (int y = 0; y < 30; y++) dr_blend(0, y, SCR_W, 1, col(0, 0, 0), 0.5f * a * (1.f - (float)y / 30.f));
-        dr_text(12, 8, "R A C K", 1, col(255, 170, 70), 0.9f * a);
-        dr_text(70, 8, "VIEW", 1, col(232, 232, 236), 0.6f * a);
+        dr_text(12, 8, "VISUAL", 1, col(255, 170, 70), 0.9f * a);
         char b[64];
         snprintf(b, sizeof(b), G_LEFT "  %s  " G_RIGHT, VIEW_STYLE_NAMES[u->style]);
         dr_text_c(SCR_W / 2, 6, b, 1, col(255, 255, 255), 0.9f * a);
@@ -589,15 +588,15 @@ static void bar(const ViewUi *u)
         if (u->patch) dr_text_r(SCR_W - 12, 8, u->patch, 1, col(232, 232, 236), 0.7f * a);
         snprintf(b, sizeof(b), "%s%s", VIEW_PALETTE_NAMES[u->palette], u->drift ? "   DRIFT" : "");
         dr_text(12, 20, b, 1, col(232, 232, 236), 0.5f * a);
-        for (int y = SCR_H - 26; y < SCR_H; y++) dr_blend(0, y, SCR_W, 1, col(0, 0, 0), 0.5f * a * (float)(y - (SCR_H - 26)) / 26.f);
-        dr_text_c(SCR_W / 2, SCR_H - 13, G_LEFT G_RIGHT " STYLE   " G_UP G_DOWN " COLOUR   Y DRIFT   A HIDE   L1 SKIFF", 1, col(232, 232, 236), 0.75f * a);
+        for (int y = SCR_H - 36; y < SCR_H; y++) dr_blend(0, y, SCR_W, 1, col(0, 0, 0), 0.5f * a * (float)(y - (SCR_H - 36)) / 36.f);
+        dr_text_c(SCR_W / 2, SCR_H - 24, G_LEFT G_RIGHT " STYLE   " G_UP G_DOWN " COLOUR   Y DRIFT   A HIDE", 1, col(232, 232, 236), 0.75f * a);
     }
-    if (u->toast && u->toast[0] && u->toast_a > 0) dr_text_c(SCR_W / 2, SCR_H - 30, u->toast, 1, col(255, 220, 150), u->toast_a);
+    if (u->toast && u->toast[0] && u->toast_a > 0) dr_text_c(SCR_W / 2, SCR_H - 40, u->toast, 1, col(255, 220, 150), u->toast_a);
     if (u->muted) {
         const char *m = "MUTED";
         int w = dr_text_w(m, 1) + 16;
-        dr_round(SCR_W - 12 - w, SCR_H - 46, w, 13, 6, col(255, 190, 60), 0.8f);
-        dr_text_c(SCR_W - 12 - w / 2, SCR_H - 43, m, 1, col(30, 20, 10), 1.f);
+        dr_round(SCR_W - 12 - w, SCR_H - 56, w, 13, 6, col(255, 190, 60), 0.8f);
+        dr_text_c(SCR_W - 12 - w / 2, SCR_H - 53, m, 1, col(30, 20, 10), 1.f);
     }
 }
 

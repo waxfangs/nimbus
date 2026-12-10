@@ -615,11 +615,11 @@ static void footer(const UiState *u, const char *desc, const char *keys)
     if (u->muted) {
         const char *m = "MUTED - START TO UNMUTE";
         int w = dr_text_w(m, 1) + 20;
-        dr_round(SCR_W / 2 - w / 2, 342, w, 15, 7, AMBER, 0.85f + 0.1f * sinf((float)u->t * 3));
-        dr_text_c(SCR_W / 2, 346, m, 1, col(30, 20, 10), 1.f);
+        dr_round(SCR_W / 2 - w / 2, 340, w, 15, 7, AMBER, 0.85f + 0.1f * sinf((float)u->t * 3));
+        dr_text_c(SCR_W / 2, 344, m, 1, col(30, 20, 10), 1.f);
     } else if (u->toast && u->toast[0] && u->toast_a > 0) {
-        dr_text_c(SCR_W / 2, 346, u->toast, 1, WARM, u->toast_a);
-    } else if (desc) dr_text_c(SCR_W / 2, 346, desc, 1, SILK, 0.75f);
+        dr_text_c(SCR_W / 2, 344, u->toast, 1, WARM, u->toast_a);
+    } else if (desc) dr_text_c(SCR_W / 2, 344, desc, 1, SILK, 0.75f);
     if (!keys) return;
     /* button legends as little keycaps, like the print under a synth's buttons */
     char tok[8][48];
@@ -656,8 +656,8 @@ static void footer(const UiState *u, const char *desc, const char *keys)
         tw[i] = cw[i] + (lab[i][0] ? dr_text_w(lab[i], 1) + (cw[i] ? 4 : 0) : 0);
         total += tw[i] + (i ? 12 : 0);
     }
-    if (total > SCR_W - 16) { dr_text_c(SCR_W / 2, 366, keys, 1, SILK, 0.9f); return; }
-    int x = SCR_W / 2 - total / 2, y = 364;
+    if (total > SCR_W - 16) { dr_text_c(SCR_W / 2, 361, keys, 1, SILK, 0.9f); return; }
+    int x = SCR_W / 2 - total / 2, y = 360;
     for (int i = 0; i < nt; i++) {
         if (cw[i]) {
             dr_round(x, y - 3, cw[i], 13, 3, col(46, 46, 52), 1.f);
@@ -772,30 +772,27 @@ static void slot_menu(const UiState *u)
     }
 }
 
-/* ---------- the main menu (MENU button) ---------- */
-
 static void finish(int brightness);
 
-static void main_menu(const UiState *u)
+/* ---------- the tabs ---------- */
+
+void screen_tabs(uint32_t *fb, int which, float a)
 {
-    int w = 220, h = 150, x = SCR_W / 2 - w / 2, y = 92;
-    const Style *st = &RS[UTIL];
-    dr_round(x + 4, y + 6, w, h, 3, col(0, 0, 0), 0.6f);
-    faceplate(x, y, w, h, st);
-    screw((float)x + 7, (float)y + 7); screw((float)(x + w - 8), (float)y + 7);
-    screw((float)x + 7, (float)(y + h - 8)); screw((float)(x + w - 8), (float)(y + h - 8));
-    dr_blend(x + 1, y, w - 2, 4, ORANGE, 0.9f);
-    dr_text_c(x + w / 2, y + 8, "SKIFF", 1, st->ink, 0.8f);
-    oled(x + 14, y + 22, w - 28, h - 36);
-    char bright[32];
-    snprintf(bright, sizeof(bright), "BRIGHTNESS   " G_LEFT " %d " G_RIGHT, u->brightness);
-    const char *items[MAIN_COUNT] = { "CATCH", "VIEW", "PATCHES", bright };
-    const char *about[MAIN_COUNT] = { "RECORD A SOUND WITH THE MIC", "THE VISUALS", "LOAD, SAVE, SURPRISE ME", "" };
-    for (int i = 0; i < MAIN_COUNT; i++) {
-        int ry = y + 30 + i * 24, sel = i == u->main_sel;
-        if (sel) dr_blend(x + 16, ry - 4, w - 32, 22, OLED, 1.f);
-        dr_text(x + 24, ry, items[i], 1, sel ? OLED_BG : OLED, 1.f);
-        if (about[i][0]) dr_text(x + 24, ry + 9, about[i], 1, sel ? OLED_BG : OLED, sel ? 0.75f : 0.45f);
+    if (a < 0.01f) return;
+    dr_target(fb);
+    static const char *NAME[3] = { "CATCH", "RACK", "VISUAL" };
+    int gap = 22, w[3], total = 0;
+    for (int i = 0; i < 3; i++) { w[i] = dr_text_w(NAME[i], 1); total += w[i]; }
+    total += 2 * gap;
+    int x = SCR_W / 2 - total / 2, y = SCR_H - 9;
+    dr_blend(x - 64, y - 2, total + 128, 11, col(0, 0, 0), 0.55f * a);
+    if (which > 0) dr_text_r(x - 14, y, "L1 " G_LEFT, 1, GREY, 0.8f * a);
+    if (which < 2) dr_text(x + total + 14, y, G_RIGHT " R1", 1, GREY, 0.8f * a);
+    for (int i = 0; i < 3; i++) {
+        int on = i == which;
+        if (on) dr_blend(x - 5, y - 2, w[i] + 10, 11, ORANGE, 0.95f * a);
+        dr_text(x, y, NAME[i], 1, on ? col(30, 20, 10) : GREY, (on ? 1.f : 0.65f) * a);
+        x += w[i] + gap;
     }
 }
 
@@ -903,9 +900,9 @@ void screen_catch(uint32_t *fb, const CatchUi *c)
     const char *desc = c->state == CATCH_TAKE ? "KEPT UNTIL YOU RECORD AGAIN" : c->state == CATCH_REC ? "" :
                        c->state == CATCH_NOMIC ? "SEND SKIFF-LOG.TXT TO CLAUDE" : "THE BRICK'S OWN MIC";
     const char *keys = c->state == CATCH_REC ? "A STOP" :
-                       c->state == CATCH_TAKE ? (c->gain >= 0 ? "A PLAY/STOP   X RECORD AGAIN   " G_UP G_DOWN " LEVEL   B BACK" : "A PLAY/STOP   X RECORD AGAIN   B BACK") :
-                       c->state == CATCH_NOMIC ? "B BACK" :
-                       c->gain >= 0 ? "A RECORD   " G_UP G_DOWN " MIC LEVEL   B BACK" : "A RECORD   B BACK";
+                       c->state == CATCH_TAKE ? (c->gain >= 0 ? "A PLAY/STOP   X RECORD AGAIN   " G_UP G_DOWN " MIC LEVEL" : "A PLAY/STOP   X RECORD AGAIN") :
+                       c->state == CATCH_NOMIC ? "R1 BACK TO THE RACK" :
+                       c->gain >= 0 ? "A RECORD   " G_UP G_DOWN " MIC LEVEL" : "A RECORD";
     footer(&u, desc, keys);
     finish(c->brightness);
 }
@@ -1093,14 +1090,14 @@ static void guide(const UiState *u)
         { "ADJUSTING", G_UP G_DOWN " KNOB  " G_LEFT G_RIGHT " TURN  Y RESET  B BACK" },
         { "MOVING", G_LEFT G_RIGHT " CARRY  A DROP  B PUT BACK" },
         { "L2/R2  START", "INPUT TRIM  /  MUTE" },
-        { "R1 / L1", "VIEW (THE VISUALS) / BACK TO THE RACK" },
+        { "L1 / R1", "TABS: CATCH  RACK  VISUAL" },
         { "SEL + L1/R1", "PREVIOUS / NEXT PATCH" },
         { "SEL + X", "MEMORY: LOAD, SAVE + NAME, SURPRISE ME" },
         { "SEL + A", "SAVE OVER THIS PATCH (TWICE)" },
         { "SEL + L2/R2", "OUTPUT LEVEL" },
         { "SEL + B", "INPUT: AUTO/STEREO/LEFT/RIGHT/MONO" },
         { "SEL + Y", "OUTPUT: ADAPTER / LINE OUT / BRICK" },   /* the Pi's names replace this below */
-        { "MENU / SEL+" G_RIGHT, "MAIN MENU: CATCH, VIEW, PATCHES, BRIGHTNESS" },
+        { "SEL + " G_UP " " G_DOWN, "SCREEN BRIGHTNESS (OR MENU)" },
         { "SEL + START", "QUIT" },
     };
     int n = (int)(sizeof(L) / sizeof(L[0]));
@@ -1218,7 +1215,7 @@ void screen_draw(uint32_t *fb, const UiState *u)
                 snprintf(kb, sizeof(kb), G_UP G_DOWN " CHOOSE   A OK   B BACK");
             } else if (!d) {
                 snprintf(desc, sizeof(desc), "SLOT %d IS EMPTY", u->sel_slot + 1);
-                snprintf(kb, sizeof(kb), G_LEFT G_RIGHT " SLOT   A ADD A MODULE   R1 VIEW   SELECT HOLD: GUIDE");
+                snprintf(kb, sizeof(kb), G_LEFT G_RIGHT " SLOT   A ADD A MODULE   SELECT HOLD: GUIDE");
             } else {
                 snprintf(desc, sizeof(desc), "%s  -  %s", d->name, d->about);
                 const char *a = d->action ? d->action : d->tap_param >= 0 ? "TAP" : NULL;
@@ -1226,13 +1223,8 @@ void screen_draw(uint32_t *fb, const UiState *u)
                 if (a) snprintf(xs, sizeof(xs), "   X %s", a);
                 snprintf(kb, sizeof(kb), G_LEFT G_RIGHT " SLOT   A MENU   B ON/OFF   " G_DOWN " ADJUST%s", xs);
             }
-            if (u->mode == M_MAIN) {
-                snprintf(kb, sizeof(kb), G_UP G_DOWN " CHOOSE   A OK   B BACK");
-                dim_case(0.5f);
-            }
-            footer(u, u->mode == M_MAIN ? NULL : desc, kb);
+            footer(u, desc, kb);
             if (u->mode == M_MENU) slot_menu(u);
-            if (u->mode == M_MAIN) main_menu(u);
         }
     }
     if (u->help) guide(u);

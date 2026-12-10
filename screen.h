@@ -6,9 +6,7 @@
 #include "audio.h"
 #include "draw.h"
 
-enum { M_CHAIN, M_MENU, M_SETTINGS, M_MOVE, M_PICKER, M_PATCHES, M_NAME, M_VIEW, M_MAIN, M_CATCH };
-/* the main menu (MENU button) */
-enum { MAIN_CATCH, MAIN_VIEW, MAIN_PATCHES, MAIN_BRIGHTNESS, MAIN_COUNT };
+enum { M_CHAIN, M_MENU, M_SETTINGS, M_MOVE, M_PICKER, M_PATCHES, M_NAME, M_VIEW, M_CATCH };
 enum { MENU_SETTINGS, MENU_CHANGE, MENU_MOVE, MENU_ONOFF, MENU_REMOVE, MENU_COUNT };
 
 typedef struct {
@@ -40,7 +38,6 @@ typedef struct {
     int low_power, slowed;  /* the supply can't keep up / the chip is holding back */
     int sticks;             /* the pad has sticks (Brick Pro, Xbox): the guide mentions WARP */
     int stock;              /* the stock TrimUI system: the picker's L1/R1 change the kind */
-    int main_sel;           /* the main menu's chosen line */
 } UiState;
 
 /* CATCH's screen */
@@ -76,6 +73,8 @@ Col  screen_hue(int category);
 void screen_warp(uint32_t *fb, float x, float y, const char *mode, const char *readout, const char *tag, float a);
 /* the button setup for a pad SKIFF doesn't know: skip_in > 0 shows the countdown for an optional step */
 void screen_catch(uint32_t *fb, const CatchUi *c);
+/* the tabs along the bottom: 0 CATCH, 1 RACK, 2 VISUAL; a = 0..1 */
+void screen_tabs(uint32_t *fb, int which, float a);
 void screen_learn(uint32_t *fb, const char *prompt, int step, int total, int skip_in, const char *note);
 
 #endif

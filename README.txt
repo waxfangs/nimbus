@@ -67,7 +67,7 @@ B                   effect on / off (tails ring out)
 Down                adjust its settings
 X                   tap tempo, or the effect's action
                     (Freeze: catch / let go, Infinite: hold / release)
-R1                  VIEW (the visuals)
+L1 / R1             the tabs: CATCH / VISUAL
 
 Adjusting settings
 Up / Down           choose a setting
@@ -114,10 +114,10 @@ Right stick        WARP, like a Kaoss pad over the whole sound:
 Click either stick hold the warp where it is; click again to let go
 While you warp, a small pad at the top right shows the stick and the speed.
 
-VIEW
-Press R1 in the rack to tab over to VIEW: thirteen geometric pictures that
-move with what you play. L1 (or B) tabs back to the rack. The sound keeps
-going the whole time, and the effect chain doesn't change the pictures; they
+VISUAL
+Press R1 in the rack to tab over to VISUAL (it used to be called VIEW):
+thirteen geometric pictures that move with what you play. L1 (or B) tabs
+back to the rack. The sound keeps going the whole time, and the effect chain doesn't change the pictures; they
 follow the sound coming out. Each pitch range is measured against its own
 recent loudest, so a quiet pad moves the picture as clearly as a loud one,
 and silence leaves it sparse and still.
@@ -136,7 +136,7 @@ STRINGS      eleven strings swinging in their own shapes
 CUBES        a little city of blocks rising with the sound
 WEAVE        an endless maze of arcs that loosens into curls when it's loud
 
-In VIEW
+In VISUAL
 Left / Right        style
 Up / Down           colours: PRISM, EMBER, SEA, MOSS
 A                   show / hide the info bar
@@ -145,7 +145,7 @@ Y                   DRIFT: every few minutes it eases to a new style and
 L1 or B             back to the rack
 Start, L2 / R2 and the Select combos work as usual.
 
-Leave the rack alone for 3 minutes and SKIFF eases into VIEW by itself; any
+Leave the rack alone for 3 minutes and SKIFF eases into VISUAL by itself; any
 button brings the rack back. Change the minutes (or 0 for never) with
 view_idle_minutes in controls.cfg. The style, colours and drift are
 remembered.
@@ -276,7 +276,7 @@ remembers exactly where you left off in state.txt.
 
 SETTINGS
 controls.cfg: buffer size (lower = less delay), audio devices, buttons,
-how long before VIEW comes on by itself, and the volume pop-up.
+how long before VISUAL comes on by itself, and the volume pop-up.
 
 VOLUME CUE
 When you use the Brick's volume buttons, a small volume bar pops up at the
@@ -317,19 +317,21 @@ cheap plug-in) between the two.
 
 If something's wrong, send skiff-log.txt from this folder.
 
-THE MAIN MENU
-Press MENU (or Select + Right, on a pad without a MENU button) for SKIFF's
-main menu: CATCH, VIEW, PATCHES and BRIGHTNESS (Left / Right changes it).
-B or MENU closes it. Select + Up / Down still changes the brightness too.
+THE TABS
+SKIFF has three tabs, shown along the bottom of the screen:
+  CATCH   RACK   VISUAL
+L1 and R1 move between them: from the rack, L1 goes to CATCH and R1 to
+VISUAL; the other shoulder brings you back. MENU changes the brightness.
 
 CATCH (in progress)
-CATCH records a sound with the Brick's built-in mic. Open it from the main
-menu. While CATCH is open the rack goes quiet and the live input rests.
+CATCH records a sound with the Brick's built-in mic. Press L1 in the rack to
+tab over to it. While CATCH is open the rack goes quiet and the live input
+rests.
   A           record; A again stops (up to 60 seconds)
   Up / Down   the mic's level - if the meter turns red, turn it down
   A           after recording: play the take / stop
   X           record again (the take is replaced)
-  B           back to the rack (the take is kept until you record again)
+  R1 or B     back to the rack (the take is kept until you record again)
 Nothing plays while recording, so there's no feedback. Trimming, sending
 the take through your effects and saving it come next.
 

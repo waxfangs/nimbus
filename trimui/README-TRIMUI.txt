@@ -1,7 +1,7 @@
 SKIFF ON THE STOCK TRIMUI SYSTEM (BRICK PRO)
 ===========================================
 
-The same SKIFF as on the Brick - every effect, preset, VIEW style and patch -
+The same SKIFF as on the Brick - every effect, preset, VISUAL style and patch -
 as an app on the system your Brick Pro came with. The Brick Pro's screen has
 the same 1024 x 768 pixels as the Brick, so everything is drawn exactly the
 same, just bigger.
