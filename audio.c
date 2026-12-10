@@ -5,6 +5,12 @@
 #include <string.h>
 #include <ctype.h>
 #include <unistd.h>
+#ifdef __linux__
+#include <pthread.h>
+#include <sched.h>
+#include <sys/resource.h>
+#include <sys/syscall.h>
+#endif
 #include "audio.h"
 #include "platform.h"
 #include "engine.h"
@@ -43,6 +49,41 @@ static volatile float drift_ppm;     /* for the log */
 
 static float buf_l[MAX_FRAMES], buf_r[MAX_FRAMES];
 
+/* The cushion. On some devices the input and output take turns unevenly, so the
+ * output can find the buffer a little short and run dry for a moment (a gap). Each
+ * gap adds a small step of extra buffer, so a device settles on just the delay it
+ * needs. It starts at nothing each time SKIFF opens. */
+#define CUSHION_STEP 128
+#define CUSHION_MAX 2048             /* about 43 ms at most */
+static volatile int cushion;
+
+/* Soft edges: when a gap does happen, the input fades out over its last couple of
+ * milliseconds and back in when it returns, so it's a tiny dip rather than a pop.
+ * Effects keep ringing through it. */
+#define EDGE 96                      /* 2 ms at 48 kHz */
+static int fade_in_left;
+
+/* Priority: each sound thread asks once to run ahead of the screen and the rest of
+ * the system, so it isn't kept waiting when they're busy. */
+enum { PRIO_UNTRIED, PRIO_REALTIME, PRIO_RAISED, PRIO_NORMAL };
+static volatile int prio_got[2];     /* [0] input, [1] output: what each thread got */
+static __thread int prio_tried;
+
+static void raise_priority(int out)
+{
+    if (prio_tried) return;
+    prio_tried = 1;
+    int got = PRIO_NORMAL;
+#ifdef __linux__
+    struct sched_param sp;
+    memset(&sp, 0, sizeof(sp));
+    sp.sched_priority = out ? 70 : 72;   /* the input is light and must never wait on the output */
+    if (pthread_setschedparam(pthread_self(), SCHED_FIFO, &sp) == 0) got = PRIO_REALTIME;
+    else if (setpriority(PRIO_PROCESS, (id_t)syscall(SYS_gettid), -15) == 0) got = PRIO_RAISED;
+#endif
+    prio_got[out] = got;
+}
+
 static int contains_ci(const char *hay, const char *needle)
 {
     size_t n = strlen(needle);
@@ -65,6 +106,7 @@ static const char *driver(void)
 static void capture_cb(void *ud, Uint8 *stream, int len)
 {
     (void)ud;
+    raise_priority(0);
     const float *in = (const float *)stream;
     int frames = len / (int)(2 * sizeof(float));
     unsigned w = __atomic_load_n(&ring_w, __ATOMIC_RELAXED);
@@ -83,6 +125,7 @@ static void capture_cb(void *ud, Uint8 *stream, int len)
 static void playback_cb(void *ud, Uint8 *stream, int len)
 {
     (void)ud;
+    raise_priority(1);
     Uint64 t0 = SDL_GetPerformanceCounter();
     float *out = (float *)stream;
     int frames = len / (int)(2 * sizeof(float));
@@ -103,7 +146,7 @@ static void playback_cb(void *ud, Uint8 *stream, int len)
         if (part < 0) part = 0;
         if (part > inb) part = inb;
         double fill = avail + part;
-        int target = inb + frames + 256;
+        int target = inb + frames + 256 + cushion;
         if (avail > target + 4 * chunk) {   /* far behind (a stall, not drift): jump */
             r += (unsigned)(avail - target);
             avail = target; fill = target;
@@ -115,6 +158,7 @@ static void playback_cb(void *ud, Uint8 *stream, int len)
             if (ex > avail - frames - 1) ex = avail - frames - 1;
             if (ex > 0) { r += (unsigned)ex; avail -= ex; fill -= ex; }
             priming = 0; rd_frac = 0; fill_avg = fill - target;
+            fade_in_left = EDGE;
         }
         if (!priming) {
             /* steer the read speed so the fill settles on target */
@@ -135,13 +179,27 @@ static void playback_cb(void *ud, Uint8 *stream, int len)
                 unsigned k1 = ((r + (unsigned)idx + 1) & (RING_FRAMES - 1)) * 2;
                 buf_l[got] = ring[k0] + (ring[k1] - ring[k0]) * f;
                 buf_r[got] = ring[k0 + 1] + (ring[k1 + 1] - ring[k0 + 1]) * f;
+                if (fade_in_left > 0) {   /* coming back after a gap, or at the start */
+                    float g = 1.f - (float)fade_in_left / (float)(EDGE + 1);
+                    buf_l[got] *= g; buf_r[got] *= g;
+                    fade_in_left--;
+                }
                 pos += ratio;
             }
             int used = (int)pos;
             if (used > avail) used = avail;
             rd_frac = pos - (double)used;
             r += (unsigned)used;
-            if (got < frames) { priming = 1; dropouts++; rd_frac = 0; }
+            if (got < frames) {
+                /* ran short: fade out over what we did get, then wait for a bigger cushion */
+                int k = got < EDGE ? got : EDGE;
+                for (int i = 0; i < k; i++) {
+                    float g = (float)(k - i) / (float)(k + 1);
+                    buf_l[got - k + i] *= g; buf_r[got - k + i] *= g;
+                }
+                priming = 1; dropouts++; rd_frac = 0; fade_in_left = 0;
+                if (cushion < CUSHION_MAX) cushion += CUSHION_STEP;
+            }
         }
         __atomic_store_n(&ring_r, r, __ATOMIC_RELEASE);
     }
@@ -366,13 +424,27 @@ void audio_choose_output(const char *key)
 
 static void log_sound(const char *when)
 {
-    nlog("sound %s: gaps %u, jumps %u, clock difference %+.0f ppm", when, dropouts, skips, (double)drift_ppm);
+    nlog("sound %s: gaps %u, jumps %u, clock difference %+.0f ppm, cushion %.1f ms", when, dropouts, skips,
+         (double)drift_ppm, cushion * 1000.0 / (rate > 0 ? rate : 48000));
+}
+
+static const char *prio_name(int p)
+{
+    return p == PRIO_REALTIME ? "realtime" : p == PRIO_RAISED ? "raised" : "normal";
 }
 
 void audio_poll(double now)
 {
     static double next_log = 30.0;
     static unsigned last_d, last_s;
+    static int logged_prio[2];
+    for (int k = 0; k < 2; k++) {   /* note once what each sound thread was given */
+        int p = prio_got[k];
+        if (p != PRIO_UNTRIED && p != logged_prio[k]) {
+            nlog("%s priority: %s", k ? "output" : "input", prio_name(p));
+            logged_prio[k] = p;
+        }
+    }
     if (now >= next_log) {
         next_log = now + 30.0;
         if (in_dev && (dropouts != last_d || skips != last_s || last_d + last_s == 0)) {
@@ -435,7 +507,7 @@ void audio_status(AudioStatus *s)
     s->dropouts = dropouts;
     int chunk = in_frames > out_frames ? in_frames : out_frames;
     (void)chunk;
-    s->latency_ms = (float)(2 * in_frames + 2 * out_frames + 256) * 1000.f / (float)rate;
+    s->latency_ms = (float)(2 * in_frames + 2 * out_frames + 256 + cushion) * 1000.f / (float)rate;
 }
 
 void audio_lock(void) { if (out_dev) SDL_LockAudioDevice(out_dev); }

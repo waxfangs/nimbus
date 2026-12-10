@@ -85,6 +85,11 @@ The synth and the Brick Pro keep time with separate clocks. SKIFF quietly
 matches them, so there are no clicks. skiff-log.txt notes how it's going
 ("sound so far: gaps 0, jumps 0, ...").
 
+If the sound arrives unevenly (a gap), SKIFF fades it out and back in over
+2 ms so it doesn't pop, and adds a little extra buffer (the "cushion" in the
+log) so it doesn't happen again. It starts from nothing each time, so the
+first minute may have a gap or two; after that it should stay at 0.
+
 
 IF SOMETHING'S NOT RIGHT
 ------------------------
