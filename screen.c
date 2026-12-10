@@ -861,7 +861,9 @@ void screen_catch(uint32_t *fb, const CatchUi *c)
             dr_text(dx + 26, dy + 10, t, 1, RED, 1.f);
         } else {
             char t[48];
-            snprintf(t, sizeof(t), "TAKE  %.1f S%s%s", c->take_s, c->note && c->note[0] ? "   " : "", c->note ? c->note : "");
+            char up[16] = "";
+            if (c->raised_db >= 1.f) snprintf(up, sizeof(up), "   +%d DB", (int)lrintf(c->raised_db));
+            snprintf(t, sizeof(t), "TAKE  %.1f S%s%s%s", c->take_s, up, c->note && c->note[0] ? "   " : "", c->note ? c->note : "");
             dr_text(dx + 10, dy + 10, t, 1, OLED, 0.9f);
             if (c->playing) dr_text_r(dx + dw - 10, dy + 10, "PLAYING", 1, WARM, 1.f);
         }
@@ -873,7 +875,7 @@ void screen_catch(uint32_t *fb, const CatchUi *c)
 
     /* the mic's level and gain */
     int my = dy + dh + 16, mx = dx, mw = dw - 150;
-    dr_text(mx, my - 1, "MIC", 1, GREY, 0.9f);
+    dr_text(mx, my - 1, "IN", 1, GREY, 0.9f);
     int bx = mx + 30, bw = mw - 30;
     dr_round(bx, my - 3, bw, 12, 4, col(12, 12, 14), 1.f);
     float lv = c->level > 1e-5f ? (20.f * log10f(c->level) + 60.f) / 60.f : 0.f;
@@ -885,9 +887,11 @@ void screen_catch(uint32_t *fb, const CatchUi *c)
         dr_round(bx, my - 3, lw < 6 ? 6 : lw, 12, 4, lc, 0.95f);
     }
     char g[32];
-    if (c->gain >= 0) snprintf(g, sizeof(g), "LEVEL %d/%d", c->gain, c->gain_max);
-    else snprintf(g, sizeof(g), "LEVEL --");
-    dr_text_r(dx + dw, my - 1, g, 1, c->gain >= 0 ? SILK : GREY, 0.9f);
+    Col gc = SILK;
+    if (c->gain < 0) { snprintf(g, sizeof(g), c->adapter ? "LEVEL: ON YOUR MIC" : "LEVEL --"); gc = GREY; }
+    else if (c->gain > c->boost_from) { snprintf(g, sizeof(g), "LEVEL %d + BOOST %d", c->boost_from, c->gain - c->boost_from); gc = AMBER; }
+    else snprintf(g, sizeof(g), "LEVEL %d/%d", c->gain, c->boost_from);
+    dr_text_r(dx + dw, my - 1, g, 1, gc, 0.9f);
     if (c->level >= 0.99f && c->state != CATCH_NOMIC) dr_text_c(SCR_W / 2, my + 16, "TOO LOUD - TURN THE LEVEL DOWN", 1, RED, 1.f);
     else if (c->state == CATCH_REC) dr_text_c(SCR_W / 2, my + 16, "NOTHING PLAYS WHILE RECORDING", 1, GREY, 0.8f);
 
@@ -897,12 +901,16 @@ void screen_catch(uint32_t *fb, const CatchUi *c)
     u.t = c->t;
     u.toast = c->toast;
     u.toast_a = c->toast_a;
-    const char *desc = c->state == CATCH_TAKE ? "KEPT UNTIL YOU RECORD AGAIN" : c->state == CATCH_REC ? "" :
-                       c->state == CATCH_NOMIC ? "SEND SKIFF-LOG.TXT TO CLAUDE" : "THE BRICK'S OWN MIC";
-    const char *keys = c->state == CATCH_REC ? "A STOP" :
-                       c->state == CATCH_TAKE ? (c->gain >= 0 ? "A PLAY/STOP   X RECORD AGAIN   " G_UP G_DOWN " MIC LEVEL" : "A PLAY/STOP   X RECORD AGAIN") :
-                       c->state == CATCH_NOMIC ? "R1 BACK TO THE RACK" :
-                       c->gain >= 0 ? "A RECORD   " G_UP G_DOWN " MIC LEVEL" : "A RECORD";
+    const char *input = c->adapter ? "INPUT: ADAPTER MIC JACK" : "INPUT: THE BRICK'S OWN MIC";
+    const char *desc = c->state == CATCH_REC ? "" : c->state == CATCH_NOMIC ? "SEND SKIFF-LOG.TXT TO CLAUDE" : input;
+    int can_y = c->adapter || c->adapter_present;
+    char keys[96];
+    if (c->state == CATCH_REC) snprintf(keys, sizeof(keys), "A STOP");
+    else if (c->state == CATCH_NOMIC) snprintf(keys, sizeof(keys), "%sR1 BACK TO THE RACK", can_y ? "Y INPUT   " : "");
+    else snprintf(keys, sizeof(keys), "%s%s%s",
+                  c->state == CATCH_TAKE ? "A PLAY/STOP   X RECORD AGAIN" : "A RECORD",
+                  c->gain >= 0 ? "   " G_UP G_DOWN " LEVEL" : "",
+                  can_y ? "   Y INPUT" : "");
     footer(&u, desc, keys);
     finish(c->brightness);
 }

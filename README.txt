@@ -328,11 +328,19 @@ CATCH records a sound with the Brick's built-in mic. Press L1 in the rack to
 tab over to it. While CATCH is open the rack goes quiet and the live input
 rests.
   A           record; A again stops (up to 60 seconds)
-  Up / Down   the mic's level - if the meter turns red, turn it down
+  Up / Down   the level - if the meter turns red, turn it down. Past 31
+              the Brick's digital BOOST takes over for even more.
+  Y           input: the Brick's own mic, or the adapter's mic jack
+              (shown when the adapter is plugged in)
   A           after recording: play the take / stop
   X           record again (the take is replaced)
   R1 or B     back to the rack (the take is kept until you record again)
-Nothing plays while recording, so there's no feedback. Trimming, sending
+Nothing plays while recording, so there's no feedback. Each take is made
+louder so its loudest moment sits just under full volume (the amount shows
+as +DB). The Brick's mic is small: get close to it. With the adapter, plug
+a mic with a plain 3.5 mm plug into the pink jack and headphones into the
+other; its level is set on the mic. When you leave CATCH, the Brick's own
+mic settings go back to how they were. Trimming, sending
 the take through your effects and saving it come next.
 
 MIC TEST (for CATCH)

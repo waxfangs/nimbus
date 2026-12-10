@@ -33,8 +33,18 @@ const float *catch_peaks(int *n);      /* the take's (or recording's) waveform *
 const char *catch_mic_error(void);
 const char *catch_mic_note(void);      /* which mic / which side, for the screen */
 
-int  catch_gain(int *max);             /* the mic's gain setting, -1 if this system has none */
+/* the level: 0..max; above boost_from it's the digital boost. -1: no control (or the adapter) */
+int  catch_gain(int *max, int *boost_from);
 void catch_gain_step(int dir);
+
+/* the input: the Brick's own mic or the adapter's mic jack */
+int  catch_adapter_present(void);
+int  catch_input_adapter(void);
+int  catch_switch_input(void);         /* 1 switched, -1 no adapter, 0 not now (recording) */
+
+/* each take is made louder so its loudest moment is just under full */
+float catch_take_raised(void);         /* dB */
+int   catch_just_kept(float *db);      /* a new take was kept (asked once) */
 
 /* audio thread: 1 while CATCH owns the output; fills l/r with the take or silence */
 int  catch_active(void);

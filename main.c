@@ -23,7 +23,7 @@
 #include "mictest.h"
 #include "catch.h"
 
-#define VERSION "3.6.1"
+#define VERSION "3.6.2"
 
 enum { B_UP, B_DOWN, B_LEFT, B_RIGHT, B_A, B_B, B_X, B_Y,
        B_L1, B_R1, B_L2, B_R2, B_START, B_SELECT, B_MENU, B_COUNT };
@@ -565,8 +565,16 @@ static void catch_press(int b, double now)
         else if (st == CATCH_TAKE) catch_play_toggle();
         break;
     case B_X: if (st == CATCH_TAKE) catch_record(); break;
+    case B_Y: {
+        int r = catch_switch_input();
+        if (r < 0) say("PLUG IN THE ADAPTER TO USE ITS MIC JACK");
+        else if (r > 0) say(catch_input_adapter() ? "INPUT: ADAPTER MIC JACK" : "INPUT: THE BRICK'S OWN MIC");
+        break; }
     case B_UP: case B_DOWN:
-        if (catch_gain(NULL) < 0) { say("THIS SYSTEM HAS NO MIC LEVEL"); break; }
+        if (catch_gain(NULL, NULL) < 0) {
+            say(catch_input_adapter() ? "NO LEVEL FOR THE ADAPTER: TAKES ARE MADE LOUDER AFTER" : "THIS SYSTEM HAS NO MIC LEVEL");
+            break;
+        }
         catch_gain_step(b == B_UP ? 1 : -1);
         start_repeat(b, now);
         break;
@@ -1416,6 +1424,10 @@ int main(int argc, char **argv)
         if (mode == M_CATCH) {
             catch_poll(now);
             if (catch_just_filled()) say("%d SECONDS IS THE MOST: STOPPED AND KEPT", CATCH_MAX_S);
+            else {
+                float rdb;
+                if (catch_just_kept(&rdb) && rdb >= 1.f) say("MADE LOUDER: +%d DB", (int)lrintf(rdb));
+            }
             CatchUi c;
             memset(&c, 0, sizeof(c));
             static float shown_lv;
@@ -1428,7 +1440,13 @@ int main(int argc, char **argv)
             c.take_s = catch_take_seconds();
             c.play_pos = catch_play_pos();
             c.playing = catch_playing();
-            c.gain = catch_gain(&c.gain_max);
+            c.gain = catch_gain(&c.gain_max, &c.boost_from);
+            c.adapter = catch_input_adapter();
+            static int adapter_seen;
+            static double adapter_check;
+            if (now >= adapter_check) { adapter_seen = catch_adapter_present(); adapter_check = now + 1.0; }
+            c.adapter_present = adapter_seen;
+            c.raised_db = catch_take_raised();
             c.peaks = catch_peaks(&c.npeaks);
             c.error = catch_mic_error();
             c.note = catch_mic_note();
