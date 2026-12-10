@@ -27,47 +27,6 @@ jobs:
           name: skiff-knulli-port
           path: dist/ports
 
-  build-pi:
-    runs-on: ubuntu-latest
-    needs: test
-    steps:
-      - uses: actions/checkout@v4
-      - uses: docker/setup-qemu-action@v3
-        with:
-          platforms: arm64
-      - name: Build for the Raspberry Pi box (ARM64, Pi 4)
-        run: sh pi/build-docker.sh
-      - uses: actions/upload-artifact@v4
-        with:
-          name: skiff-pi
-          path: dist-pi
-
-  image-pi:
-    runs-on: ubuntu-latest
-    needs: build-pi
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          name: skiff-pi
-          path: dist-pi
-      - uses: docker/setup-qemu-action@v3
-        with:
-          platforms: arm64
-      - name: Tools for building a card image
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq parted xz-utils e2fsprogs >/dev/null
-          cat /proc/sys/fs/binfmt_misc/qemu-aarch64 | head -5
-          chmod +x dist-pi/skiff/skiff
-      - name: Raspberry Pi OS Lite with SKIFF installed
-        run: sudo bash pi/make-image.sh dist-pi/skiff skiff-pi.img.xz
-      - uses: actions/upload-artifact@v4
-        with:
-          name: skiff-pi-image
-          path: skiff-pi.img.xz
-          compression-level: 0
-
   build-trimui:
     runs-on: ubuntu-latest
     needs: test
