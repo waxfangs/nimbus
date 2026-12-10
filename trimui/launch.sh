@@ -35,6 +35,66 @@ fi
     done
 } > launch-log.txt 2>&1
 
+# Full speed while SKIFF runs. The stock system slows the processor and lets it
+# nap whenever there's little to do, and waking up can stall the sound for longer
+# than its buffers hold (pops). Note what's set now, hold the CPU at full speed with
+# no deep naps, and put everything back afterwards, even if SKIFF stops unexpectedly.
+SAVED="$DIR/.cpu-saved"
+SYS="${SKIFF_SYS:-/sys}"   # (tests point this at a pretend system)
+cpu_report() {
+    for p in $SYS/devices/system/cpu/cpufreq/policy* $SYS/devices/system/cpu/cpu[0-9]*/cpufreq; do
+        [ -f "$p/scaling_governor" ] || continue
+        echo "  $p: $(cat $p/scaling_governor) $(cat $p/scaling_min_freq 2>/dev/null)-$(cat $p/scaling_max_freq 2>/dev/null) kHz, now $(cat $p/scaling_cur_freq 2>/dev/null)"
+    done
+    n=0; off=0
+    for s in $SYS/devices/system/cpu/cpu[0-9]*/cpuidle/state[1-9]*/disable; do
+        [ -f "$s" ] || continue
+        n=$((n + 1)); [ "$(cat $s)" = "1" ] && off=$((off + 1))
+    done
+    echo "  deep naps: $n states, $off switched off"
+}
+cpu_fast() {
+    # note everything first, then change it: several of these paths are the same setting
+    : > "$SAVED"
+    for p in $SYS/devices/system/cpu/cpufreq/policy* $SYS/devices/system/cpu/cpu[0-9]*/cpufreq; do
+        [ -f "$p/scaling_governor" ] || continue
+        echo "gov $p $(cat $p/scaling_governor)" >> "$SAVED"
+        echo "min $p $(cat $p/scaling_min_freq)" >> "$SAVED"
+    done
+    for s in $SYS/devices/system/cpu/cpu[0-9]*/cpuidle/state[1-9]*/disable; do
+        [ -f "$s" ] && echo "idle $s $(cat $s)" >> "$SAVED"
+    done
+    for p in $SYS/devices/system/cpu/cpufreq/policy* $SYS/devices/system/cpu/cpu[0-9]*/cpufreq; do
+        [ -f "$p/scaling_governor" ] || continue
+        grep -qw performance "$p/scaling_available_governors" 2>/dev/null && echo performance > "$p/scaling_governor" 2>/dev/null
+        cat "$p/cpuinfo_max_freq" > "$p/scaling_min_freq" 2>/dev/null
+    done
+    for s in $SYS/devices/system/cpu/cpu[0-9]*/cpuidle/state[1-9]*/disable; do
+        [ -f "$s" ] && echo 1 > "$s" 2>/dev/null
+    done
+}
+cpu_restore() {
+    [ -f "$SAVED" ] || return
+    while read kind path val; do
+        case "$kind" in
+            gov) echo "$val" > "$path/scaling_governor" 2>/dev/null ;;
+            min) echo "$val" > "$path/scaling_min_freq" 2>/dev/null ;;
+            idle) echo "$val" > "$path" 2>/dev/null ;;
+        esac
+    done < "$SAVED"
+    rm -f "$SAVED"
+}
+cpu_restore   # left over from a run that didn't finish? put it back first
+trap 'cpu_restore; sync; exit' INT TERM HUP
+
+{ echo "--- cpu before"; cpu_report; } >> launch-log.txt 2>&1
+cpu_fast
+{ echo "--- cpu while SKIFF runs"; cpu_report; } >> launch-log.txt 2>&1
+
 ./skiff >> launch-log.txt 2>&1
-echo "=== exit $?" >> launch-log.txt
+code=$?
+{ echo "--- cpu at the end (before putting it back)"; cpu_report; } >> launch-log.txt 2>&1
+cpu_restore
+{ echo "--- cpu put back"; cpu_report; } >> launch-log.txt 2>&1
+echo "=== exit $code" >> launch-log.txt
 sync

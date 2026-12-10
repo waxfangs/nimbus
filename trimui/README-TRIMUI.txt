@@ -90,6 +90,11 @@ If the sound arrives unevenly (a gap), SKIFF fades it out and back in over
 log) so it doesn't happen again. It starts from nothing each time, so the
 first minute may have a gap or two; after that it should stay at 0.
 
+While SKIFF runs it holds the processor at full speed and stops it napping,
+because the stock system's power saving can stall the sound long enough to
+pop. It uses a little more battery. Everything goes back to normal when
+you quit; launch-log.txt shows the settings before, during and after.
+
 
 IF SOMETHING'S NOT RIGHT
 ------------------------
