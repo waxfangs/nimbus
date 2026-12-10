@@ -57,6 +57,46 @@ static float buf_l[MAX_FRAMES], buf_r[MAX_FRAMES];
 #define CUSHION_MAX 2048             /* about 43 ms at most */
 static volatile int cushion;
 
+/* The cushion is remembered between sessions in cushion.txt, for the same input,
+ * output and buffer size only, so SKIFF starts already settled. */
+#define CUSHION_FILE "cushion.txt"
+static char cushion_key[200];
+
+static void make_cushion_key(char *k, size_t n)
+{
+    snprintf(k, n, "%d|%s|%s", cfg.frames, out_open.key, in_name);
+    for (char *p = k; *p; p++) if (*p == '\n' || *p == '\r') *p = ' ';
+}
+
+static void cushion_recall(void)
+{
+    make_cushion_key(cushion_key, sizeof(cushion_key));
+    FILE *f = fopen(CUSHION_FILE, "r");
+    if (!f) return;
+    char line[300];
+    int saved = -1;
+    if (fgets(line, sizeof(line), f)) {
+        line[strcspn(line, "\r\n")] = 0;
+        if (!strcmp(line, cushion_key) && fgets(line, sizeof(line), f)) saved = atoi(line);
+    }
+    fclose(f);
+    if (saved > 0) {
+        if (saved > CUSHION_MAX) saved = CUSHION_MAX;
+        cushion = saved;
+        nlog("cushion remembered: %.1f ms", saved * 1000.0 / (rate > 0 ? rate : 48000));
+    }
+}
+
+static void cushion_save(void)
+{
+    if (!cushion_key[0]) return;
+    make_cushion_key(cushion_key, sizeof(cushion_key));   /* the devices in use now */
+    FILE *f = fopen(CUSHION_FILE ".tmp", "w");
+    if (!f) return;
+    fprintf(f, "%s\n%d\n", cushion_key, cushion);
+    if (fclose(f) == 0) rename(CUSHION_FILE ".tmp", CUSHION_FILE);
+}
+
 /* Soft edges: when a gap does happen, the input fades out over its last couple of
  * milliseconds and back in when it returns, so it's a tiny dip rather than a pop.
  * Effects keep ringing through it. */
@@ -396,6 +436,7 @@ static void try_open(void)
             priming = 1;
             in_frames = f;
             in_dev = id;
+            if (!cushion_key[0] && out_dev) cushion_recall();
             if (out_dev) SDL_UnlockAudioDevice(out_dev);
             SDL_PauseAudioDevice(in_dev, 0);
         }
@@ -487,6 +528,7 @@ void audio_device_event(int added, int iscapture, unsigned id)
 void audio_stop(void)
 {
     if (in_dev) log_sound("at the end");
+    if (in_dev && out_dev) cushion_save();
     if (in_dev) { SDL_CloseAudioDevice(in_dev); in_dev = 0; }
     close_output();
 }

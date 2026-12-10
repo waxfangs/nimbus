@@ -87,8 +87,9 @@ matches them, so there are no clicks. skiff-log.txt notes how it's going
 
 If the sound arrives unevenly (a gap), SKIFF fades it out and back in over
 2 ms so it doesn't pop, and adds a little extra buffer (the "cushion" in the
-log) so it doesn't happen again. It starts from nothing each time, so the
-first minute may have a gap or two; after that it should stay at 0.
+log) so it doesn't happen again. The cushion is remembered in cushion.txt
+for the same adapter and buffer size, so the next session starts settled.
+Delete cushion.txt to let it learn from scratch.
 
 While SKIFF runs it holds the processor at full speed and stops it napping,
 because the stock system's power saving can stall the sound long enough to
